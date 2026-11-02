@@ -10,10 +10,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Loader2, RefreshCw, TrendingUp, TrendingDown, Sparkles, Film, ImageIcon } from 'lucide-react';
+import { Loader2, RefreshCw, TrendingUp, TrendingDown, Sparkles, Film, ImageIcon, Stethoscope, ArrowRight, Minus } from 'lucide-react';
 import AppHeader from '@/components/AppHeader';
 import { useMe } from '@/lib/use-me';
 import type { Luz, Rol } from '@/lib/semaforo';
+import type { Diagnostico } from '@/lib/diagnostico';
 
 interface Ventana {
   id: string; label: string; desde: string; hasta: string;
@@ -27,20 +28,22 @@ interface Anuncio {
   analizado: boolean; luz: Luz; color: 'verde' | 'ambar' | 'rojo' | 'gris'; titulo: string; porque: string; accion: string; cayendo: boolean;
   share14: number; gastaHoy: boolean; sinGasto3d: boolean; hoy: Mini | null; d3: Mini | null; d7: Mini | null; d14: Mini | null;
   gpt14: number | null; vidaGasto: number; vidaCompras: number | null; rol: Rol | null;
+  formato: 'video' | 'estatico'; familia: string; nuevo: boolean;
 }
 interface HoyData {
   empty?: boolean; marca: string; anchor: string; currency: string | null; lastSyncedAt: string | null; syncError: string | null;
   economics: { breakeven: number; target: number; targetCpa: number | null; contribucion: number | null; aov: number | null; unitCost: number | null };
-  umbrales: { cpa: number; juicio: number; corte: number; killRoas: number; limitRoas: number };
-  cuenta: Ventana[]; presupuesto: { subir: boolean; porque: string };
+  umbrales: { cpa: number; juicio: number; corte: number; killRoas: number; corteLargo: number; killRoasLargo: number; limitRoas: number };
+  cuenta: Ventana[]; presupuesto: { subir: boolean; bajar: boolean; porque: string };
   anuncios: Anuncio[]; conteo: Record<Luz, number>;
   estructura: { anuncios7: number; anunciosConVenta7: number; conjuntos7: number; campanas7: number; porConjunto: number | null; topNombre: string | null; topShare: number | null };
   roles: Record<Rol, number>;
+  diagnostico: Diagnostico;
 }
 
-const ORDEN: Luz[] = ['escalar', 'iterar', 'apagar', 'limitar', 'debajo', 'mantener', 'sin_juicio'];
+const ORDEN: Luz[] = ['escalar', 'potencial', 'iterar', 'apagar', 'limitar', 'debajo', 'mantener', 'sin_juicio'];
 const LUZ_TXT: Record<Luz, string> = {
-  escalar: 'Escalar', iterar: 'Foco: iterar', apagar: 'Apagar', limitar: 'Limitar',
+  escalar: 'Ganador', potencial: 'Potencial alto', iterar: 'Potencial bajo', apagar: 'Apagar', limitar: 'Limitar',
   debajo: 'Debajo del equilibrio', mantener: 'Mantener', sin_juicio: 'Sin juicio',
 };
 const COLOR_CLS: Record<string, string> = {
@@ -156,11 +159,32 @@ export default function HoyPage() {
               {data.cuenta.some((c) => c.roasIncr == null && c.spend > 0) && ' Las ventanas en "—" todavía no tienen el incremental completo (se está rellenando).'}
             </p>
 
-            {/* 2 · Presupuesto */}
-            <section className={`mt-4 flex items-start gap-3 rounded-xl px-4 py-3 text-sm ${data.presupuesto.subir ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn'}`}>
-              {data.presupuesto.subir ? <TrendingUp className="mt-0.5 h-4 w-4 shrink-0" /> : <TrendingDown className="mt-0.5 h-4 w-4 shrink-0" />}
-              <div><span className="font-semibold">¿Subo presupuesto? {data.presupuesto.subir ? 'Sí.' : 'No.'}</span> {data.presupuesto.porque}</div>
+            {/* 2 · Presupuesto + diagnóstico */}
+            <section className={`mt-4 flex items-start gap-3 rounded-xl px-4 py-3 text-sm ${data.presupuesto.subir ? 'bg-ok-soft text-ok' : data.presupuesto.bajar ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn'}`}>
+              {data.presupuesto.subir ? <TrendingUp className="mt-0.5 h-4 w-4 shrink-0" /> : data.presupuesto.bajar ? <TrendingDown className="mt-0.5 h-4 w-4 shrink-0" /> : <Minus className="mt-0.5 h-4 w-4 shrink-0" />}
+              <div><span className="font-semibold">¿Subo presupuesto? {data.presupuesto.subir ? 'Sí.' : data.presupuesto.bajar ? 'No: bajar.' : 'No.'}</span> {data.presupuesto.porque}</div>
             </section>
+
+            {data.diagnostico && (
+              <Link href="/embudo" className="mt-3 block rounded-xl border border-surface-2 p-4 hover:border-accent/40">
+                <div className="flex items-center gap-2 text-sm">
+                  <Stethoscope className="h-4 w-4 text-accent" />
+                  <span className="font-semibold">Lo que le duele a la cuenta</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${data.diagnostico.salud.nota === 'critica' ? 'bg-danger-soft text-danger' : data.diagnostico.salud.nota === 'atencion' ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok'}`}>
+                    {data.diagnostico.salud.nota === 'critica' ? 'En riesgo' : data.diagnostico.salud.nota === 'atencion' ? 'Atención' : 'Sana'}
+                  </span>
+                  <span className="ml-auto inline-flex items-center gap-1 text-xs text-accent">Diagnóstico completo <ArrowRight className="h-3 w-3" /></span>
+                </div>
+                <ul className="mt-2 space-y-1 text-xs">
+                  {data.diagnostico.dolores.slice(0, 4).map((x) => (
+                    <li key={x.id} className="flex gap-2">
+                      <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${x.severidad === 'alta' ? 'bg-danger' : x.severidad === 'media' ? 'bg-warn' : 'bg-ink-4'}`} />
+                      <span><span className="font-medium text-ink">{x.titulo}</span> <span className="text-ink-3">→ {x.accion}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              </Link>
+            )}
 
             {/* 3 · Estructura */}
             <section className="mt-4 grid gap-3 sm:grid-cols-4">
@@ -187,7 +211,7 @@ export default function HoyPage() {
                 </Link>
               </div>
               <p className="mt-1 text-xs text-ink-3">
-                Anuncios con gasto en los últimos 7 días. Se juzga desde {money(data.umbrales.juicio)} de gasto en 14 días; se apaga con {money(data.umbrales.juicio)} sin compras o {money(data.umbrales.corte)} con ROAS menor a {num(data.umbrales.killRoas)}; se limita si se lleva 10% o más del gasto con ROAS menor a {num(data.umbrales.limitRoas)}.
+                Anuncios con gasto en los últimos 7 días. Se juzga desde {money(data.umbrales.juicio)} en 14 días. Apagar: {money(data.umbrales.juicio)} sin compras, {money(data.umbrales.corte)} con ROAS menor a {num(data.umbrales.killRoas)} o {money(data.umbrales.corteLargo)} con menos de {num(data.umbrales.killRoasLargo)}. Limitar: 10% o más del gasto debajo de {num(data.umbrales.limitRoas)}. Ganador (Sam): 5% o más del gasto arriba de {num(eco.target)}; potencial alto: 5% o más entre {num(eco.breakeven)} y {num(eco.target)}; potencial bajo: arriba de {num(eco.target)} con menos de 5%.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button onClick={() => setFiltro('todos')}
@@ -197,7 +221,7 @@ export default function HoyPage() {
                 {ORDEN.map((l) => (
                   <button key={l} onClick={() => setFiltro(l)}
                     className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs ${filtro === l ? 'bg-ink text-surface' : 'bg-surface-2 text-ink-2'}`}>
-                    <span className={`h-2 w-2 rounded-full ${DOT[l === 'escalar' || l === 'iterar' ? 'verde' : l === 'mantener' ? 'ambar' : l === 'sin_juicio' ? 'gris' : 'rojo']}`} />
+                    <span className={`h-2 w-2 rounded-full ${DOT[l === 'escalar' || l === 'iterar' ? 'verde' : l === 'mantener' || l === 'potencial' ? 'ambar' : l === 'sin_juicio' ? 'gris' : 'rojo']}`} />
                     {LUZ_TXT[l]} ({data.conteo[l] ?? 0})
                   </button>
                 ))}
@@ -216,7 +240,8 @@ export default function HoyPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${COLOR_CLS[a.color]}`}>{a.titulo}</span>
                         {a.cayendo && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs text-warn">Cayendo en 7 d</span>}
-                        {a.rol && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-ink-3">{ROL_TXT[a.rol]}</span>}
+                        {a.rol && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-ink-3" title="Rol por frecuencia diaria de 7 días">{ROL_TXT[a.rol]} · {a.formato === 'video' ? 'video' : 'estático'}</span>}
+                        {a.nuevo && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">Nuevo</span>}
                         {a.sinGasto3d && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-ink-4">Sin gasto en 3 d</span>}
                         {(a.d14?.vistaPct ?? 0) >= 0.4 && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs text-warn" title="40% o más de sus compras vienen de 1 día de vista, sin clic">Mucha compra por vista</span>}
                         {a.d14?.roasIncr != null && eco && a.d14.roasIncr < eco.breakeven && (a.d14.roas ?? 0) >= eco.breakeven && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs text-warn">Incremental debajo del equilibrio</span>}
@@ -239,7 +264,7 @@ export default function HoyPage() {
                       <div className="mt-1 text-ink-4">GPT · gasto</div><div>{money(a.gpt14)} · {pct(a.share14)}</div>
                       <div className="mt-1 text-ink-4">Hook · CPM</div><div>{a.d14?.hook != null ? `${num(a.d14.hook, 0)}%` : '—'} · {money(a.d14?.cpm)}</div>
                     </div>
-                    {(a.luz === 'iterar' || a.luz === 'escalar') && (
+                    {(a.luz === 'iterar' || a.luz === 'escalar' || a.luz === 'potencial') && (
                       <Link href={`/lanzar?iterar=${a.ad_id}`} className="self-center rounded-lg bg-ok-soft px-3 py-2 text-xs font-medium text-ok">Iterar</Link>
                     )}
                   </div>

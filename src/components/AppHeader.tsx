@@ -21,8 +21,7 @@ import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket,
-} from 'lucide-react';
+  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope } from 'lucide-react';
 import type { MeData, BrandRow } from '@/lib/use-me';
 import { useT, useLocale, setLocaleCookie, type Locale } from '@/lib/i18n';
 
@@ -34,6 +33,7 @@ interface AppHeaderProps {
 
 const WORK = [
   { href: '/hoy', key: 'nav.today', icon: Gauge },
+  { href: '/embudo', key: 'nav.funnel', icon: Stethoscope },
   { href: '/lanzar', key: 'nav.launch', icon: Rocket },
   { href: '/biblioteca', key: 'nav.library', icon: Library },
   { href: '/canvas', key: 'nav.canvas', icon: LayoutDashboard },

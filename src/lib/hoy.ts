@@ -12,6 +12,7 @@ import { fetchAll } from '@/lib/fetch-all';
 import { aggregateByAd, sumRows, ratesOf, AD_DAILY_COLUMNS, type AdDailyRow, type AdAggregate } from '@/lib/metrics';
 import { resolveEconomics, targetCpa } from '@/lib/meta';
 import { semaforoDe, umbralesDe, rolPorFrecuencia, contribucion, LUCES, type Rol, type VentanaAd } from '@/lib/semaforo';
+import { diagnosticar, formatoDe, familiaDe, type AdDiag, type MetricasAd, type VentanaDiag } from '@/lib/diagnostico';
 
 
 const VENTANAS = [
@@ -20,6 +21,7 @@ const VENTANAS = [
   { id: 'd3', label: '3 días', desde: 2, hasta: 0 },
   { id: 'd7', label: '7 días', desde: 6, hasta: 0 },
   { id: 'd14', label: '14 días', desde: 13, hasta: 0 },
+  { id: 'd30', label: '30 días', desde: 29, hasta: 0 },
 ] as const;
 
 function menosDias(fecha: string, n: number): string {
@@ -98,6 +100,7 @@ export async function computeHoy(sb: SupabaseClient, brandId: string, userId: st
       cpaIncr: roasIncr != null ? r.cpa_incr : null,
       margenIncr,
       vistaPct: r.view_share,
+      ctr: r.result_rate, cvr: r.cvr, hook: r.hook_rate,
       cobertura,
     };
   });
@@ -112,7 +115,7 @@ export async function computeHoy(sb: SupabaseClient, brandId: string, userId: st
   if (r7 == null || r7 < eco.target) motivos.push(`ROAS 7 d ${r7?.toFixed(2) ?? '—'} debajo de ${eco.target}`);
   if (r14 == null || r14 < eco.target) motivos.push(`ROAS 14 d ${r14?.toFixed(2) ?? '—'} debajo de ${eco.target}`);
   if (r3 != null && r7 != null && r7 > 0 && r3 / r7 - 1 < -0.2) motivos.push(`los últimos 3 días caen ${Math.round((1 - r3 / r7) * 100)}% contra 7 d`);
-  const presupuesto = {
+  const presupuestoViejo = {
     subir: motivos.length === 0,
     porque: motivos.length === 0
       ? `ROAS 7 d ${r7!.toFixed(2)} y 14 d ${r14!.toFixed(2)} arriba de ${eco.target}${i7 != null ? ` e incremental ${i7.toFixed(2)} sobre el equilibrio` : ''}: sube 10 a 15% (máximo cada 72 h).`
@@ -126,6 +129,8 @@ export async function computeHoy(sb: SupabaseClient, brandId: string, userId: st
   const m14 = new Map(aggregateByAd(filas(13, 0)).map((a) => [a.ad_id, a]));
   const mHoy = new Map(aggregateByAd(filas(0, 0)).map((a) => [a.ad_id, a]));
   const gasto14 = porId.d14?.spend ?? 0;
+  const gasto7 = porId.d7?.spend ?? 0;
+  const nuevoDesde = menosDias(anchor, 13);
   // Si la cuenta todavía no tiene el incremental en toda la ventana, ningún
   // anuncio lo muestra en esa ventana (se ve "—" en vez de un número parcial).
   const cov3 = porId.d3?.cobertura ?? 0, cov7 = porId.d7?.cobertura ?? 0, cov14 = porId.d14?.cobertura ?? 0;
@@ -166,7 +171,15 @@ export async function computeHoy(sb: SupabaseClient, brandId: string, userId: st
       gpt14: aov14 != null && a14?.cpa != null ? aov14 - a14.cpa : null,
       vidaGasto: av.spend,
       vidaCompras: av.purchases,
-      rol: rolPorFrecuencia(a14?.freq),
+      // El rol se lee de la frecuencia diaria de los últimos 7 días (lo que
+      // Meta está haciendo con el anuncio ahora), con 14 d de respaldo.
+      rol: rolPorFrecuencia((a7?.spend ?? 0) > 0 ? a7?.freq : a14?.freq),
+      formato: formatoDe(av.ad_name ?? '', m?.asset_kind ?? null, a14?.hook_rate ?? av.hook_rate ?? null),
+      familia: familiaDe(av.ad_name ?? id),
+      nuevo: (av.first_date ?? anchor) >= nuevoDesde,
+      share7: gasto7 > 0 ? (a7?.spend ?? 0) / gasto7 : 0,
+      ctr14: a14?.result_rate ?? null,
+      cvr14: a14?.cvr ?? null,
     };
   }).sort((a, b) => LUCES[a.luz].orden - LUCES[b.luz].orden || (b.d14?.spend ?? 0) - (a.d14?.spend ?? 0));
 
@@ -187,10 +200,33 @@ export async function computeHoy(sb: SupabaseClient, brandId: string, userId: st
     topShare: top && gasto14 > 0 ? top.spend / gasto14 : null,
   };
   const roles: Record<Rol, number> = { arriba: 0, medio: 0, abajo: 0, retargeting: 0 };
-  for (const a of m14.values()) {
-    const r = rolPorFrecuencia(a.freq);
-    if (r) roles[r] += a.spend;
-  }
+  for (const a of anuncios) if (a.rol) roles[a.rol] += a.d14?.spend ?? 0;
+
+  // --- Diagnóstico: Sam + Charley ---------------------------------------------
+  const met = (x: AdAggregate | undefined, cov: number): MetricasAd | null => x ? {
+    spend: x.spend, purchases: x.purchases, roas: x.roas, cpa: x.cpa, cpm: x.cpm, ctr: x.result_rate, cvr: x.cvr,
+    hook: x.hook_rate, freq: x.freq, roasIncr: incrDe(x, cov),
+  } : null;
+  const ads: AdDiag[] = anuncios.map((a) => ({
+    ad_id: a.ad_id, nombre: a.nombre, campana: a.campana, conjunto: a.conjunto, luz: a.luz, cayendo: a.cayendo,
+    share14: a.share14, share7: a.share7, rol: a.rol, formato: a.formato, familia: a.familia, nuevo: a.nuevo,
+    d14: met(m14.get(a.ad_id), cov14), d7: met(m7.get(a.ad_id), cov7),
+  }));
+  const vd = (c: (typeof cuenta)[number] | undefined): VentanaDiag | undefined => c && {
+    id: c.id, spend: c.spend, roas: c.roas, roasIncr: c.roasIncr, cpa: c.cpa, cpm: c.cpm, ctr: c.ctr, cvr: c.cvr, hook: c.hook, freq: c.freq,
+  };
+  const ecoT = { ...eco, targetCpa: targetCpa(eco) };
+  const diagnostico = diagnosticar({
+    anuncios: ads,
+    cuenta: { d3: vd(porId.d3), d7: vd(porId.d7), d14: vd(porId.d14), d30: vd(porId.d30) },
+    eco: ecoT, u, estructura,
+  });
+  const presupuesto = {
+    subir: diagnostico.presupuesto.subir,
+    bajar: diagnostico.presupuesto.bajar,
+    porque: diagnostico.presupuesto.porque,
+    reglas: presupuestoViejo.porque,
+  };
 
   return {
     marca: brand.name as string,
@@ -206,6 +242,7 @@ export async function computeHoy(sb: SupabaseClient, brandId: string, userId: st
     conteo,
     estructura,
     roles: Object.fromEntries(Object.entries(roles).map(([k, s]) => [k, gasto14 > 0 ? s / gasto14 : 0])),
+    diagnostico,
   };
 }
 
