@@ -189,3 +189,21 @@ export async function montar(o: {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+// ---------------------------------------------------------------------------
+// Cuadro de referencia: la foto del video original de la que sale la persona
+// nueva (misma escena, mismo encuadre, mismo producto en mano).
+// ---------------------------------------------------------------------------
+
+export async function sacarCuadro(videoUrl: string, segundo: number): Promise<Uint8Array> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cuadro-'));
+  try {
+    await bajar(videoUrl, path.join(dir, 'ref'));
+    const largo = await duracionDe('ref', dir);
+    const t = Math.max(0, Math.min(segundo, largo > 0.5 ? largo - 0.3 : 0));
+    await ffmpeg(['-ss', t.toFixed(2), '-i', 'ref', '-frames:v', '1', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`, '-q:v', '2', 'cuadro.jpg'], dir);
+    return new Uint8Array(await readFile(path.join(dir, 'cuadro.jpg')));
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}

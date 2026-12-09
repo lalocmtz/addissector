@@ -27,13 +27,16 @@ const PROMPT = `Eres un creative strategist que desarma anuncios en video que ya
   "ritmo": { "duracion": 0, "cortes_por_10s": 0, "palabras_por_segundo": 0, "notas": "dónde acelera, dónde deja respirar, música o silencio" },
   "objecion": "qué duda del comprador neutraliza. Vacío si ninguna.",
   "avatar": "a quién le habla, en una frase concreta",
-  "producto_entra": "en qué segundo aparece el producto por primera vez y cómo"
+  "producto_entra": "en qué segundo aparece el producto por primera vez y cómo",
+  "persona": "quién sale hablando o actuando: sexo, edad aproximada, complexión, cabello, ropa, dónde está. Vacío si no sale nadie.",
+  "segundo_cara": 0
 }
 
 Reglas:
 - "beats" cubre el video completo, en orden, sin huecos, con los segundos reales. Un beat por toma o por idea, entre 3 y 12.
 - Todo en español, salvo citas literales.
 - NUNCA inventes lo que no ves ni oyes: déjalo vacío.
+- "segundo_cara": el segundo en que la cara de la persona se ve mejor, de frente, nítida y con el producto a la vista si se puede. null si no sale nadie.
 - Sin texto fuera del JSON.`;
 
 const s = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -95,6 +98,8 @@ export async function analizarReferencia(input: {
     objecion: s(json.objecion),
     avatar: s(json.avatar),
     productoEntra: s(json.producto_entra),
+    persona: s(json.persona),
+    segundoCara: n(json.segundo_cara),
     model,
   };
 }

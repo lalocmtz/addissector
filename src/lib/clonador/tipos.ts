@@ -58,6 +58,10 @@ export interface AnalisisRef {
   objecion: string;
   avatar: string;
   productoEntra: string;
+  /** Quién sale en el video (vacío si nadie). */
+  persona?: string;
+  /** Segundo en que mejor se ve la cara de frente. */
+  segundoCara?: number | null;
   model: string;
 }
 
@@ -126,6 +130,7 @@ export interface Variante {
   status: string;
   published_url: string | null;
   results: Resultados | null;
+  pipeline: Pipeline | null;
   created_at: string;
   updated_at: string;
 }
@@ -154,6 +159,7 @@ export interface Trabajo {
   analyzed_at: string | null;
   status: string;
   notes: string | null;
+  frame_url: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -162,3 +168,22 @@ export const BUCKET_CLON = 'creative-videos';
 
 export const nuevoId = (): string =>
   (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).slice(0, 8);
+
+/** Opciones que el usuario elige al crear variantes en el modo simple. */
+export interface Cambios { persona: boolean; hook: boolean; guion: boolean; corto: boolean }
+
+export type PasoPipeline = 'imagen' | 'voz' | 'video' | 'montaje' | 'listo' | 'fallo';
+
+/** Producción automática de una variante: persona → voz → video hablando → MP4. */
+export interface Pipeline {
+  paso: PasoPipeline;
+  /** Descripción de la persona en inglés para la imagen. Vacía = la misma del video. */
+  personaPrompt: string;
+  genero: 'mujer' | 'hombre';
+  imagenTask?: string | null;
+  imagenUrl?: string | null;
+  videoTask?: string | null;
+  videoUrl?: string | null;
+  error?: string | null;
+  intentos?: number;
+}
