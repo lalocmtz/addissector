@@ -11,7 +11,7 @@
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { crearImagen, estadoImagen, getKieKey } from '@/lib/kie';
-import { crearAvatar, estadoAvatar, otraPersona, promptAvatar, promptPersona } from '@/lib/clonador/avatar';
+import { costoImagen, costoVideo, crearAvatar, estadoAvatar, otraPersona, otroLugar, promptAvatar, promptPersona } from '@/lib/clonador/avatar';
 import { generarVoz, getElevenKey, listarVoces } from '@/lib/clonador/voz';
 import { montar } from '@/lib/clonador/montaje';
 import type { Pipeline, Variante, Voz } from '@/lib/clonador/tipos';
@@ -49,8 +49,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (b.otraPersona) {
     Object.assign(p, { paso: 'imagen', imagenTask: null, imagenUrl: null, videoTask: null, videoUrl: null, error: null });
     const nueva = otraPersona(p.genero, p.personaPrompt);
+    const lugar = otroLugar(p.entornoPrompt);
     p.personaPrompt = nueva.en;
-    Object.assign(cambios, { avatar: nueva.es, final_url: null, final_path: null, status: 'guion' });
+    p.entornoPrompt = lugar.en;
+    Object.assign(cambios, { avatar: `${nueva.es} · ${lugar.es}`, final_url: null, final_path: null, status: 'guion' });
   } else if (b.reintentar) {
     if (p.paso === 'imagen') p.imagenTask = null;
     if (p.paso === 'video') p.videoTask = null;
@@ -79,7 +81,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if (!kie) throw new Error('Falta la clave de Kie.ai (botón Claves).');
         if (!job.frame_url) throw new Error('El video no tiene cuadro de referencia; vuelve a crear las variantes.');
         if (!p.imagenTask) {
-          p.imagenTask = (await crearImagen(kie, { prompt: promptPersona(p.personaPrompt), imagenes: [job.frame_url], aspect: '9:16' })).taskId;
+          const t = await crearImagen(kie, { prompt: promptPersona(p.personaPrompt, p.entornoPrompt, job.analysis?.productoVisual), imagenes: [job.frame_url], aspect: '9:16' });
+          p.imagenTask = t.taskId;
+          p.imagenModel = t.model;
+          p.costo = { ...p.costo, imagenUsd: Math.round(((p.costo?.imagenUsd ?? 0) + costoImagen(t.model)) * 100) / 100 };
         } else {
           const e = await estadoImagen(kie, p.imagenTask);
           if (e.estado === 'listo') {
@@ -103,17 +108,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const audioUrl = await subirBytes(s.sb, audioPath, g.audio, 'audio/mpeg');
       const nueva: Voz = { voiceId: voz.id, voiceName: voz.nombre, audioUrl, audioPath, duracion: g.duracion, palabras: g.palabras, modelo: 'eleven_multilingual_v2' };
       cambios.voice = nueva;
+      p.costo = { ...p.costo, vozCaracteres: (p.costo?.vozCaracteres ?? 0) + v.script.length };
       p.paso = 'video';
     } else if (p.paso === 'video') {
       const kie = await getKieKey(s.sb, s.userId);
       if (!kie) throw new Error('Falta la clave de Kie.ai (botón Claves).');
       if (!p.imagenUrl || !v.voice) throw new Error('Falta la foto o la voz');
       if (!p.videoTask) {
-        p.videoTask = (await crearAvatar(kie, { imageUrl: p.imagenUrl, audioUrl: v.voice.audioUrl, prompt: promptAvatar(p.personaPrompt || job.analysis?.persona || '') })).taskId;
+        const t = await crearAvatar(kie, { imageUrl: p.imagenUrl, audioUrl: v.voice.audioUrl, prompt: promptAvatar(p.personaPrompt || job.analysis?.persona || '') });
+        p.videoTask = t.taskId;
+        p.videoModel = t.model;
       } else {
         const e = await estadoAvatar(kie, p.videoTask);
         if (e.estado === 'listo') {
           p.videoUrl = e.urls[0];
+          p.costo = { ...p.costo, videoUsd: Math.round(((p.costo?.videoUsd ?? 0) + costoVideo(p.videoModel, v.voice.duracion)) * 100) / 100 };
           p.paso = 'montaje';
         } else if (e.estado === 'fallo') {
           throw new Error(`El video de la persona falló: ${e.error ?? 'sin detalle'}`);

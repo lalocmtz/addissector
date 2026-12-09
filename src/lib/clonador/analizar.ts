@@ -29,7 +29,8 @@ const PROMPT = `Eres un creative strategist que desarma anuncios en video que ya
   "avatar": "a quién le habla, en una frase concreta",
   "producto_entra": "en qué segundo aparece el producto por primera vez y cómo",
   "persona": "quién sale hablando o actuando: sexo, edad aproximada, complexión, cabello, ropa, dónde está. Vacío si no sale nadie.",
-  "segundo_cara": 0
+  "segundo_cara": 0,
+  "producto_visual": "in ENGLISH: exactly how the product looks in the video and where it is (e.g. 'a large black-ink realistic sleeve tattoo with roses and a clock on the right forearm'). Empty if not visible."
 }
 
 Reglas:
@@ -100,6 +101,7 @@ export async function analizarReferencia(input: {
     productoEntra: s(json.producto_entra),
     persona: s(json.persona),
     segundoCara: n(json.segundo_cara),
+    productoVisual: s(json.producto_visual),
     model,
   };
 }

@@ -28,7 +28,11 @@ evento o miedo, envidia o comparación social ("todos me preguntan…"), costo c
 PERSONA NUEVA
 - Cada variante la dice una persona distinta, creíble para el comprador de este producto en México: varía edad, sexo cuando tenga sentido, complexión, cabello y ropa. Gente normal, no modelos.
 - "persona" en español, una línea para el humano ("Hombre 28, moreno, barba corta, playera negra").
-- "persona_prompt" en inglés, para la foto: edad, sexo, rasgos mexicanos/latinos, complexión, cabello, ropa, expresión. Sin nombres de marcas.`;
+- "persona_prompt" en inglés, para la foto: edad, sexo, rasgos mexicanos/latinos, complexión, forma de cara, cabello, ropa, expresión. Tiene que ser OTRA cara, otro peinado y otra ropa que la del video original. Sin nombres de marcas.
+
+LUGAR NUEVO
+- Cada variante pasa en un lugar distinto, real y cotidiano en México, que cuadre con la persona: su recámara, la cocina, el coche estacionado, un gym, la barbería, la calle de su colonia, la oficina, la terraza, un parque. Nunca el mismo cuarto del video original ni dos variantes en el mismo lugar.
+- "entorno" en español, una línea. "entorno_prompt" en inglés: el lugar con detalles concretos y la luz (ej. "a small Mexican apartment kitchen, tiled backsplash, warm late-afternoon window light").`;
 
 const ESQUEMA = {
   properties: {
@@ -42,6 +46,8 @@ const ESQUEMA = {
       persona: str('quién lo dice, en español, una línea'),
       persona_prompt: str('la misma persona en inglés para generar la foto'),
       genero: enumDe(['mujer', 'hombre']),
+      entorno: str('dónde está, en español, una línea'),
+      entorno_prompt: str('el mismo lugar en inglés, concreto, con la luz'),
     }), 1, 6),
   },
   required: ['lectura', 'variantes'],
@@ -56,6 +62,8 @@ export interface VarianteSimple {
   persona: string;
   persona_prompt: string;
   genero: 'mujer' | 'hombre';
+  entorno: string;
+  entorno_prompt: string;
 }
 
 export async function escribirSimples(o: {
@@ -75,6 +83,9 @@ export async function escribirSimples(o: {
   pide.push(o.cambios.corto
     ? '- LARGO: versión corta, máximo 35 palabras (unos 12-15 segundos). Quédate con lo que vende.'
     : `- LARGO: parecido al original (${palabras} palabras), nunca más de 90.`);
+  pide.push(o.cambios.lugar
+    ? '- LUGAR: cada variante en un lugar nuevo y distinto.'
+    : '- LUGAR: el mismo lugar del video original; deja "entorno" y "entorno_prompt" vacíos.');
   pide.push(o.cambios.persona
     ? '- PERSONA: cada variante la dice una persona distinta.'
     : `- PERSONA: la misma persona del video original en todas (${a.persona || 'la que sale'}); copia su descripción en "persona" y "persona_prompt".`);

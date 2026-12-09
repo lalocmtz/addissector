@@ -31,6 +31,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const b = (await request.json().catch(() => ({}))) as { cambios?: Partial<Cambios>; n?: number; extra?: string };
   const cambios: Cambios = {
     persona: b.cambios?.persona ?? true,
+    lugar: b.cambios?.lugar ?? true,
     hook: b.cambios?.hook ?? true,
     guion: b.cambios?.guion ?? true,
     corto: b.cambios?.corto ?? false,
@@ -66,7 +67,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const pre = prefijo(job.title);
   const filas = res.variantes.map((v, i) => {
     const problemas = revisarSimple(v);
-    const pipeline: Pipeline = { paso: 'imagen', personaPrompt: cambios.persona ? v.persona_prompt : '', genero: v.genero, intentos: 0 };
+    const pipeline: Pipeline = {
+      paso: 'imagen',
+      personaPrompt: cambios.persona || cambios.lugar ? v.persona_prompt : '',
+      entornoPrompt: cambios.lugar ? v.entorno_prompt : '',
+      genero: v.genero,
+      intentos: 0,
+      costo: {},
+    };
     return {
       job_id: id,
       user_id: s.userId,
@@ -74,7 +82,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       position: desde + i,
       kind: 'hook',
       hook_type: v.titulo,
-      avatar: v.persona,
+      avatar: cambios.lugar && v.entorno ? `${v.persona} · ${v.entorno}` : v.persona,
       hook: v.hook,
       headline: v.texto_pantalla,
       script: v.guion,

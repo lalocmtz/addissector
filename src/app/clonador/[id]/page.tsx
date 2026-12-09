@@ -58,7 +58,7 @@ export default function TrabajoPage() {
         setJob(d.item);
         setVars(d.variantes.filter((v) => v.pipeline));
         // El análisis se lanza solo, y también se rehace si es de antes de la versión simple.
-        if ((!d.item.analysis || d.item.analysis.persona === undefined) && !auto.current) {
+        if ((!d.item.analysis || d.item.analysis.productoVisual === undefined) && !auto.current) {
           auto.current = true;
           void analizar();
         }
@@ -114,6 +114,7 @@ export default function TrabajoPage() {
 
 const OPCIONES: Array<{ k: keyof Cambios; label: string }> = [
   { k: 'persona', label: 'Otra persona' },
+  { k: 'lugar', label: 'Otro lugar' },
   { k: 'hook', label: 'Hook nuevo' },
   { k: 'guion', label: 'Guion potenciado' },
   { k: 'corto', label: 'Más corto' },
@@ -123,12 +124,17 @@ function Entendi({ job, analizando, onReanalizar, onCreadas, onError }: {
   job: Trabajo; analizando: boolean; onReanalizar: () => void;
   onCreadas: (v: Variante[]) => void; onError: (e: string | null) => void;
 }) {
-  const [cambios, setCambios] = useState<Cambios>({ persona: true, hook: true, guion: true, corto: false });
+  const [cambios, setCambios] = useState<Cambios>({ persona: true, lugar: true, hook: true, guion: true, corto: false });
   const [n, setN] = useState(3);
   const [extra, setExtra] = useState('');
   const [creando, setCreando] = useState(false);
   const a = job.analysis;
-  const listo = a && a.persona !== undefined && !analizando;
+  const listo = a && a.productoVisual !== undefined && !analizando;
+  const [saldo, setSaldo] = useState<{ creditos: number | null; usd: number | null } | null>(null);
+  useEffect(() => { void api<{ creditos: number | null; usd: number | null }>('/api/clonador/saldo').then(setSaldo).catch(() => {}); }, []);
+  // Estimado por variante: foto ($0.09) + video hablando (~$0.05 por segundo).
+  const segundos = cambios.corto ? 15 : Math.min(40, a?.ritmo.duracion ?? 25);
+  const porVariante = (cambios.persona || cambios.lugar ? 0.09 : 0) + segundos * 0.0505;
 
   const crear = async () => {
     setCreando(true);
@@ -189,8 +195,12 @@ function Entendi({ job, analizando, onReanalizar, onCreadas, onError }: {
 
             <button className={`${BTN} w-full sm:w-auto`} disabled={creando} onClick={crear}>
               {creando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-              {creando ? 'Escribiendo las variantes…' : `Crear ${n} variante${n > 1 ? 's' : ''}`}
+              {creando ? 'Escribiendo las variantes…' : `Crear ${n} variante${n > 1 ? 's' : ''} · ≈ $${(porVariante * n).toFixed(2)} USD`}
             </button>
+            <p className="text-[11px] text-ink-3">
+              Kie.ai: ≈ ${porVariante.toFixed(2)} por variante (foto + {segundos} s de video). La voz usa caracteres de tu plan de ElevenLabs.
+              {saldo?.creditos != null && <> · Saldo en Kie: <strong>{Math.round(saldo.creditos).toLocaleString('es-MX')} créditos (≈ ${saldo.usd?.toFixed(2)})</strong></>}
+            </p>
           </>
         )}
       </div>
@@ -281,6 +291,12 @@ function Tarjeta({ v, onChange, onDelete }: { v: Variante; onChange: (v: Variant
         <p className="text-[11px] text-warn flex items-start gap-1"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" /> {v.checks.problemas.join(' · ')}</p>
       )}
 
+      {(p.costo?.imagenUsd || p.costo?.videoUsd || p.costo?.vozCaracteres) ? (
+        <p className="text-[11px] text-ink-3">
+          Costó ≈ <strong className="text-ink-2">${((p.costo?.imagenUsd ?? 0) + (p.costo?.videoUsd ?? 0)).toFixed(2)} USD</strong> en Kie
+          {p.costo?.vozCaracteres ? ` · ${p.costo.vozCaracteres.toLocaleString('es-MX')} caracteres de ElevenLabs` : ''}
+        </p>
+      ) : null}
       <button className="text-[11px] text-ink-3 inline-flex items-center gap-1" onClick={() => setGuion((x) => !x)}>
         {guion ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />} Guion
       </button>

@@ -62,6 +62,8 @@ export interface AnalisisRef {
   persona?: string;
   /** Segundo en que mejor se ve la cara de frente. */
   segundoCara?: number | null;
+  /** El producto tal como se ve, en inglés (para conservarlo idéntico en la foto nueva). */
+  productoVisual?: string;
   model: string;
 }
 
@@ -170,7 +172,7 @@ export const nuevoId = (): string =>
   (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).slice(0, 8);
 
 /** Opciones que el usuario elige al crear variantes en el modo simple. */
-export interface Cambios { persona: boolean; hook: boolean; guion: boolean; corto: boolean }
+export interface Cambios { persona: boolean; lugar: boolean; hook: boolean; guion: boolean; corto: boolean }
 
 export type PasoPipeline = 'imagen' | 'voz' | 'video' | 'montaje' | 'listo' | 'fallo';
 
@@ -179,6 +181,8 @@ export interface Pipeline {
   paso: PasoPipeline;
   /** Descripción de la persona en inglés para la imagen. Vacía = la misma del video. */
   personaPrompt: string;
+  /** Lugar nuevo en inglés para la foto. Vacío = el mismo lugar del video. */
+  entornoPrompt?: string;
   genero: 'mujer' | 'hombre';
   imagenTask?: string | null;
   imagenUrl?: string | null;
@@ -186,4 +190,8 @@ export interface Pipeline {
   videoUrl?: string | null;
   error?: string | null;
   intentos?: number;
+  imagenModel?: string | null;
+  videoModel?: string | null;
+  /** Lo que costó (USD aprox. de Kie; la voz en caracteres de tu plan de ElevenLabs). */
+  costo?: { imagenUsd?: number; videoUsd?: number; vozCaracteres?: number };
 }

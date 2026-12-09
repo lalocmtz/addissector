@@ -37,7 +37,25 @@ export function promptAvatar(persona: string): string {
   return `${persona || 'A person'} talking naturally to a phone camera, casual selfie video, natural facial expressions, subtle head movement and hand gestures, lips perfectly synced to the speech. Keep the background and the product exactly as in the image.`;
 }
 
-export function promptPersona(personaPrompt: string): string {
+/**
+ * Foto de la persona nueva. Con lugar nuevo, la referencia solo sirve para el
+ * producto (y la pose general): cara, ropa, accesorios y fondo salen de cero.
+ * Sin lugar nuevo, se edita el cuadro original cambiando solo a la persona.
+ */
+export function promptPersona(personaPrompt: string, entornoPrompt?: string, productoVisual?: string): string {
+  if (entornoPrompt?.trim()) {
+    return [
+      'Create a brand-new photorealistic vertical 9:16 frame from an authentic smartphone selfie video.',
+      `The person: ${personaPrompt}.`,
+      `The place: ${entornoPrompt}.`,
+      productoVisual?.trim()
+        ? `Use the reference photo ONLY to copy the product exactly: ${productoVisual.trim()}. Same design, size, placement and colors.`
+        : 'Use the reference photo only to copy the product exactly as it looks.',
+      'Everything else must be completely different from the reference: a different face, different hairstyle, different clothes, no necklace, watch or bracelet from the reference, a different room and background.',
+      'Only this one person in the frame, no other hands or people. Looking at the camera, face clearly visible, natural pose, mouth relaxed.',
+      'Natural skin texture, realistic lighting, slightly imperfect phone camera look. No text, no captions, no logos, no watermark.',
+    ].join(' ');
+  }
   return [
     'Edit this photo: replace the person with a completely different person:',
     `${personaPrompt}.`,
@@ -67,4 +85,40 @@ const PERSONAS: Record<'mujer' | 'hombre', Array<{ es: string; en: string }>> = 
 export function otraPersona(genero: 'mujer' | 'hombre', actual: string): { es: string; en: string } {
   const lista = PERSONAS[genero].filter((x) => x.en !== actual);
   return lista[Math.floor(Math.random() * lista.length)];
+}
+
+const LUGARES: Array<{ es: string; en: string }> = [
+  { es: 'Su recámara, luz de ventana', en: 'a small Mexican bedroom, unmade bed, posters on the wall, soft window daylight' },
+  { es: 'Cocina de departamento', en: 'a small Mexican apartment kitchen, tiled backsplash, warm late-afternoon window light' },
+  { es: 'Dentro de su coche estacionado', en: 'inside a parked car, driver seat, daylight through the windshield' },
+  { es: 'Gym de barrio', en: 'a neighborhood gym in Mexico, weight racks in the background, fluorescent light' },
+  { es: 'Barbería', en: 'a Mexican barbershop, mirrors and barber chairs in the background, bright warm light' },
+  { es: 'Calle de su colonia', en: 'a sunny street in a Mexico City neighborhood, colorful houses behind, natural daylight' },
+  { es: 'Terraza en la azotea', en: 'a rooftop terrace in Mexico, water tanks and city in the background, golden hour light' },
+];
+
+export function otroLugar(actual?: string): { es: string; en: string } {
+  const lista = LUGARES.filter((x) => x.en !== actual);
+  return lista[Math.floor(Math.random() * lista.length)];
+}
+
+// ---------------------------------------------------------------------------
+// Costos (precios de lista de Kie.ai; 1 crédito ≈ 0.005 USD)
+// ---------------------------------------------------------------------------
+
+export const USD_POR_CREDITO = 0.005;
+export function costoImagen(model?: string | null): number {
+  return model === 'google/nano-banana-edit' ? 0.02 : 0.09;
+}
+/** Kling Avatar se cobra por segundo de video. */
+export function costoVideo(model: string | null | undefined, segundos: number): number {
+  const porSegundo = model === 'kling/ai-avatar-pro' ? 0.1 : 0.0505;
+  return Math.round(segundos * porSegundo * 100) / 100;
+}
+
+export async function saldoKie(key: string): Promise<number | null> {
+  const r = await fetch('https://api.kie.ai/api/v1/chat/credit', { headers: { Authorization: `Bearer ${key}` }, cache: 'no-store' });
+  const j = (await r.json().catch(() => ({}))) as { code?: number; data?: unknown };
+  const n = typeof j.data === 'number' ? j.data : Number(j.data);
+  return j.code === 200 && Number.isFinite(n) ? n : null;
 }
