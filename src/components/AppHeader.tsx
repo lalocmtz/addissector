@@ -21,7 +21,7 @@ import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope } from 'lucide-react';
+  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope, Copy } from 'lucide-react';
 import type { MeData, BrandRow } from '@/lib/use-me';
 import { useT, useLocale, setLocaleCookie, type Locale } from '@/lib/i18n';
 
@@ -35,6 +35,7 @@ const WORK = [
   { href: '/hoy', key: 'nav.today', icon: Gauge },
   { href: '/embudo', key: 'nav.funnel', icon: Stethoscope },
   { href: '/lanzar', key: 'nav.launch', icon: Rocket },
+  { href: '/clonador', key: 'nav.cloner', icon: Copy },
   { href: '/biblioteca', key: 'nav.library', icon: Library },
   { href: '/canvas', key: 'nav.canvas', icon: LayoutDashboard },
   { href: '/cerebro', key: 'nav.brain', icon: Brain },
@@ -46,6 +47,7 @@ const WORK = [
  *  sería mandarlo a una pantalla que nunca va a tener datos. */
 const WORK_TIKTOK = [
   { href: '/tiktok', key: 'nav.tiktok', icon: ShoppingBag },
+  { href: '/clonador', key: 'nav.cloner', icon: Copy },
   { href: '/cerebro', key: 'nav.brain', icon: Brain },
   { href: '/canvas', key: 'nav.canvas', icon: LayoutDashboard },
 ] as const;

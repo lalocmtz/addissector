@@ -474,6 +474,7 @@ export const en: Record<string, string> = {
   'nav.today': 'Today',
   'nav.funnel': 'Diagnosis',
   'nav.launch': 'Launch',
+  'nav.cloner': 'Cloner',
   'ws.title': 'Production',
   'ws.subtitle': 'Build batches of pieces, copy the codes, upload them to Meta under that name and they measure themselves here.',
   'ws.guide.button': 'Guide',

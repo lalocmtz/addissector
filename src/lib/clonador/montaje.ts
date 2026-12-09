@@ -1,0 +1,191 @@
+// =============================================================================
+// Montaje del clonador (FFmpeg en el servidor).
+//
+// Junta las tomas en orden, las ajusta a 1080x1920, les da la duración que pide
+// el guion (o la de la voz, si hay voz), quema los textos y los subtítulos
+// palabra por palabra, normaliza la voz a -14 LUFS y entrega UN MP4 listo para
+// subir. Sin streaming hacia el navegador: el archivo se escribe en el bucket
+// y el usuario lo descarga de ahí, así nunca choca con el límite de 20 MB que
+// tumbaba la exportación del Estudio.
+// =============================================================================
+
+import { spawn } from 'node:child_process';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import ffmpegPath from 'ffmpeg-static';
+import type { TextoPantalla, Toma, Voz } from './tipos';
+
+const W = 1080;
+const H = 1920;
+const FPS = 30;
+const FUENTE = 'Montserrat ExtraBold';
+
+function ffmpeg(args: string[], cwd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const bin = ffmpegPath as unknown as string | null;
+    if (!bin) return reject(new Error('FFmpeg no está disponible en el servidor'));
+    const p = spawn(bin, ['-hide_banner', '-y', ...args], { cwd });
+    let err = '';
+    p.stderr.on('data', (d) => { err += d.toString(); if (err.length > 200_000) err = err.slice(-100_000); });
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve(err) : reject(new Error(`FFmpeg falló (${code}): ${err.slice(-1200)}`))));
+  });
+}
+
+/** Duración de un archivo leyendo la cabecera que imprime ffmpeg -i. */
+async function duracionDe(archivo: string, cwd: string): Promise<number> {
+  const out = await new Promise<string>((resolve) => {
+    const p = spawn(ffmpegPath as unknown as string, ['-hide_banner', '-i', archivo], { cwd });
+    let e = '';
+    p.stderr.on('data', (d) => { e += d.toString(); });
+    p.on('close', () => resolve(e));
+    p.on('error', () => resolve(e));
+  });
+  const m = out.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
+}
+
+async function bajar(url: string, destino: string): Promise<void> {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`No se pudo descargar ${url.slice(0, 80)}… (${r.status})`);
+  await writeFile(destino, new Uint8Array(await r.arrayBuffer()));
+}
+
+// ---------------------------------------------------------------------------
+// Subtítulos y textos (ASS)
+// ---------------------------------------------------------------------------
+
+const tiempo = (s: number): string => {
+  const t = Math.max(0, s);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = (t % 60).toFixed(2).padStart(5, '0');
+  return `${h}:${String(m).padStart(2, '0')}:${sec}`;
+};
+const limpiar = (s: string) => s.replace(/[{}\\]/g, '').replace(/\n/g, ' ').trim();
+
+/** Grupos de hasta 3 palabras; corta en puntuación para que se lean como frase. */
+export function bloquesSubtitulo(palabras: Voz['palabras']): Array<{ t0: number; t1: number; texto: string }> {
+  const out: Array<{ t0: number; t1: number; texto: string }> = [];
+  let grupo: Voz['palabras'] = [];
+  const cerrar = () => {
+    if (!grupo.length) return;
+    out.push({ t0: grupo[0].t0, t1: grupo[grupo.length - 1].t1, texto: grupo.map((p) => p.w).join(' ') });
+    grupo = [];
+  };
+  for (const p of palabras) {
+    grupo.push(p);
+    if (grupo.length >= 3 || /[.,;:?¿!¡…]$/.test(p.w)) cerrar();
+  }
+  cerrar();
+  // Que cada bloque dure hasta que entra el siguiente: sin parpadeos.
+  return out.map((b, i) => ({ ...b, t1: Math.max(b.t1, Math.min(out[i + 1]?.t0 ?? b.t1 + 0.3, b.t1 + 0.6)) }));
+}
+
+export function armarAss(o: { overlays: TextoPantalla[]; subtitulos: Array<{ t0: number; t1: number; texto: string }> }): string {
+  // Colores ASS: &HAABBGGRR. Naranja #FF6A00 → &H00006AFF.
+  const cab = `[Script Info]
+ScriptType: v4.00+
+PlayResX: ${W}
+PlayResY: ${H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Arriba,${FUENTE},84,&H00000000,&H00000000,&H00FFFFFF,&H00FFFFFF,1,0,0,0,100,100,0,0,3,18,0,8,90,90,250,1
+Style: Medio,${FUENTE},68,&H00000000,&H00000000,&H00FFFFFF,&H00FFFFFF,1,0,0,0,100,100,0,0,3,14,0,8,90,90,560,1
+Style: Cta,${FUENTE},70,&H00FFFFFF,&H00FFFFFF,&H00006AFF,&H00006AFF,1,0,0,0,100,100,0,0,3,20,0,2,90,90,640,1
+Style: Sub,${FUENTE},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,7,0,2,90,90,500,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`;
+  const estilo = (l: TextoPantalla['lugar']) => (l === 'arriba' ? 'Arriba' : l === 'cta' ? 'Cta' : 'Medio');
+  const lineas: string[] = [];
+  for (const o2 of o.overlays) {
+    if (!o2.texto?.trim()) continue;
+    lineas.push(`Dialogue: 1,${tiempo(o2.t0)},${tiempo(o2.t1)},${estilo(o2.lugar)},,0,0,0,,${limpiar(o2.texto)}`);
+  }
+  for (const s of o.subtitulos) {
+    // Entra con un pequeño "pop" (100 → 108 → 100 % en 0.1 s).
+    lineas.push(`Dialogue: 0,${tiempo(s.t0)},${tiempo(s.t1)},Sub,,0,0,0,,{\\fscx92\\fscy92\\t(0,90,\\fscx100\\fscy100)}${limpiar(s.texto)}`);
+  }
+  return cab + lineas.join('\n') + '\n';
+}
+
+// ---------------------------------------------------------------------------
+// Montaje
+// ---------------------------------------------------------------------------
+
+export interface ResultadoMontaje { bytes: Uint8Array; duracion: number; log: string[] }
+
+export async function montar(o: {
+  tomas: Toma[];
+  voz: Voz | null;
+  overlays: TextoPantalla[];
+  subtitulos: boolean;
+  fontsDir: string;
+}): Promise<ResultadoMontaje> {
+  const tomas = o.tomas.filter((t) => t.clipUrl);
+  if (!tomas.length) throw new Error('No hay tomas listas para montar');
+  const dir = await mkdtemp(path.join(tmpdir(), 'clon-'));
+  const log: string[] = [];
+  try {
+    // Duraciones: las del guion, estiradas o encogidas para cubrir la voz.
+    const base = tomas.reduce((s, t) => s + t.dur, 0);
+    const meta = o.voz?.duracion ? o.voz.duracion + 0.4 : base;
+    const factor = meta / base;
+    const durs = tomas.map((t) => Math.max(0.8, t.dur * factor));
+    if (Math.abs(factor - 1) > 0.02) log.push(`Duraciones ajustadas ×${factor.toFixed(2)} para cubrir ${meta.toFixed(1)} s`);
+
+    const segmentos: string[] = [];
+    for (let i = 0; i < tomas.length; i++) {
+      const src = `in${i}.mp4`;
+      await bajar(tomas[i].clipUrl as string, path.join(dir, src));
+      const largo = await duracionDe(src, dir);
+      const d = durs[i];
+      const filtros = [`scale=${W}:${H}:force_original_aspect_ratio=increase`, `crop=${W}:${H}`, `fps=${FPS}`, 'setsar=1'];
+      if (largo > 0 && largo < d) {
+        const lento = Math.min(d / largo, 1.25);
+        filtros.push(`setpts=${lento.toFixed(3)}*PTS`);
+        if (largo * lento < d) filtros.push(`tpad=stop_mode=clone:stop_duration=${(d - largo * lento + 0.1).toFixed(2)}`);
+      }
+      const out = `seg${i}.mp4`;
+      await ffmpeg(['-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', out], dir);
+      segmentos.push(out);
+    }
+
+    await writeFile(path.join(dir, 'lista.txt'), segmentos.map((s) => `file '${s}'`).join('\n'));
+    await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-c', 'copy', 'cuerpo.mp4'], dir);
+    const total = durs.reduce((s, d) => s + d, 0);
+
+    const subs = o.subtitulos && o.voz?.palabras?.length ? bloquesSubtitulo(o.voz.palabras) : [];
+    await writeFile(path.join(dir, 'textos.ass'), armarAss({ overlays: o.overlays, subtitulos: subs }));
+
+    const args = ['-i', 'cuerpo.mp4'];
+    if (o.voz?.audioUrl) {
+      await bajar(o.voz.audioUrl, path.join(dir, 'voz.mp3'));
+      args.push('-i', 'voz.mp3');
+    } else {
+      args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
+    }
+    const fonts = o.fontsDir.replace(/\\/g, '/').replace(/:/g, '\\:');
+    args.push(
+      '-filter_complex', `[0:v]ass=textos.ass:fontsdir=${fonts}[v];[1:a]${o.voz ? 'loudnorm=I=-14:TP=-2:LRA=11,' : ''}apad[a]`,
+      '-map', '[v]', '-map', '[a]',
+      '-t', total.toFixed(3),
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '192k', '-ar', '44100',
+      '-movflags', '+faststart',
+      'final.mp4',
+    );
+    await ffmpeg(args, dir);
+    const bytes = new Uint8Array(await readFile(path.join(dir, 'final.mp4')));
+    log.push(`${tomas.length} tomas · ${total.toFixed(1)} s · ${(bytes.byteLength / 1048576).toFixed(1)} MB`);
+    return { bytes, duracion: total, log };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
