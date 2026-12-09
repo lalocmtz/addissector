@@ -162,6 +162,7 @@ export interface Trabajo {
   status: string;
   notes: string | null;
   frame_url: string | null;
+  exacto: Exacto | null;
   created_at: string;
   updated_at: string;
 }
@@ -179,6 +180,8 @@ export type PasoPipeline = 'imagen' | 'voz' | 'video' | 'montaje' | 'listo' | 'f
 /** Producción automática de una variante: persona → voz → video hablando → MP4. */
 export interface Pipeline {
   paso: PasoPipeline;
+  /** 'exacto' = mismo video con otra persona (movimiento del original). */
+  modo?: 'variante' | 'exacto';
   /** Descripción de la persona en inglés para la imagen. Vacía = la misma del video. */
   personaPrompt: string;
   /** Lugar nuevo en inglés para la foto. Vacío = el mismo lugar del video. */
@@ -194,4 +197,27 @@ export interface Pipeline {
   videoModel?: string | null;
   /** Lo que costó (USD aprox. de Kie; la voz en caracteres de tu plan de ElevenLabs). */
   costo?: { imagenUsd?: number; videoUsd?: number; vozCaracteres?: number };
+}
+
+/** Una persona candidata para clonar exacto (generada o subida por ti). */
+export interface Candidato {
+  id: string;
+  origen: 'ia' | 'subida';
+  genero: 'mujer' | 'hombre' | null;
+  desc: string;
+  estado: 'generando' | 'listo' | 'fallo';
+  taskId?: string | null;
+  url?: string | null;
+  error?: string | null;
+}
+
+/** El video original preparado para clonar exacto + las personas candidatas. */
+export interface Exacto {
+  refUrl: string;
+  audioUrl: string | null;
+  frame0Url: string;
+  duracion: number;
+  candidatos: Candidato[];
+  /** Lo gastado en fotos de candidatos (USD aprox.). */
+  costoFotos?: number;
 }

@@ -207,3 +207,56 @@ export async function sacarCuadro(videoUrl: string, segundo: number): Promise<Ui
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+// ---------------------------------------------------------------------------
+// Clonar exacto
+// ---------------------------------------------------------------------------
+
+/**
+ * Deja el video original listo para clonar: MP4 de máximo 30 s (lo que acepta
+ * Kling Motion Control), su audio en MP3 (para cambiarle la voz) y el primer
+ * cuadro (de ahí salen las personas nuevas, en la misma pose y escena).
+ */
+export async function prepararReferencia(videoUrl: string): Promise<{ mp4: Uint8Array; mp3: Uint8Array | null; frame0: Uint8Array; duracion: number }> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'exacto-'));
+  try {
+    await bajar(videoUrl, path.join(dir, 'ref'));
+    const largo = await duracionDe('ref', dir);
+    const dur = Math.max(3, Math.min(30, largo || 30));
+    await ffmpeg(['-i', 'ref', '-t', dur.toFixed(2), '-vf', 'scale=-2:min(1920\\,ih)', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21',
+      '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', 'ref.mp4'], dir);
+    await ffmpeg(['-ss', '0.10', '-i', 'ref.mp4', '-frames:v', '1', '-q:v', '2', 'frame0.jpg'], dir);
+    let mp3: Uint8Array | null = null;
+    try {
+      await ffmpeg(['-i', 'ref.mp4', '-vn', '-ac', '1', '-ar', '44100', '-b:a', '128k', 'audio.mp3'], dir);
+      mp3 = new Uint8Array(await readFile(path.join(dir, 'audio.mp3')));
+    } catch { mp3 = null; /* video sin audio */ }
+    return {
+      mp4: new Uint8Array(await readFile(path.join(dir, 'ref.mp4'))),
+      mp3,
+      frame0: new Uint8Array(await readFile(path.join(dir, 'frame0.jpg'))),
+      duracion: await duracionDe('ref.mp4', dir),
+    };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Video clonado + voz nueva → MP4 9:16 final. Sin audio nuevo, deja el del video. */
+export async function mezclarAudio(videoUrl: string, audioUrl: string | null): Promise<Uint8Array> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'mezcla-'));
+  try {
+    await bajar(videoUrl, path.join(dir, 'v'));
+    const vf = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},format=yuv420p`;
+    if (audioUrl) {
+      await bajar(audioUrl, path.join(dir, 'a'));
+      await ffmpeg(['-i', 'v', '-i', 'a', '-map', '0:v:0', '-map', '1:a:0', '-vf', vf, '-af', 'loudnorm=I=-14:TP=-2:LRA=11',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', 'final.mp4'], dir);
+    } else {
+      await ffmpeg(['-i', 'v', '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-movflags', '+faststart', 'final.mp4'], dir);
+    }
+    return new Uint8Array(await readFile(path.join(dir, 'final.mp4')));
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}

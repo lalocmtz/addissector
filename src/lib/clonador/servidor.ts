@@ -9,7 +9,7 @@ import { getSessionUser } from '@/lib/supabase-server';
 import { BUCKET_CLON, type Trabajo, type Variante } from './tipos';
 
 export const VARIANT_COLS = 'id,job_id,code,position,kind,hook_type,avatar,hook,headline,script,cta,overlays,shots,voice,checks,final_path,final_url,status,published_url,results,pipeline,created_at,updated_at';
-export const JOB_COLS = 'id,brand_id,title,source,source_url,storage_path,video_url,duration,mode,product,analysis,analyzed_at,status,notes,frame_url,created_at,updated_at';
+export const JOB_COLS = 'id,brand_id,title,source,source_url,storage_path,video_url,duration,mode,product,analysis,analyzed_at,status,notes,frame_url,exacto,created_at,updated_at';
 
 export const err = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 

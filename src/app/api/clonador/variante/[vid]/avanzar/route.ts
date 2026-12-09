@@ -13,7 +13,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { crearImagen, estadoImagen, getKieKey } from '@/lib/kie';
 import { costoImagen, costoVideo, crearAvatar, estadoAvatar, otraPersona, otroLugar, promptAvatar, promptPersona } from '@/lib/clonador/avatar';
 import { generarVoz, getElevenKey, listarVoces } from '@/lib/clonador/voz';
-import { montar } from '@/lib/clonador/montaje';
+import { mezclarAudio, montar } from '@/lib/clonador/montaje';
+import { USD_MOTION_POR_SEGUNDO, cambiarVoz, crearMotion } from '@/lib/clonador/exacto';
 import type { Pipeline, Variante, Voz } from '@/lib/clonador/tipos';
 import { VARIANT_COLS, cargarTrabajo, cargarVariante, err, sesion, subirBytes } from '@/lib/clonador/servidor';
 
@@ -71,8 +72,60 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ item: await guardar() });
   }
 
+  // Clonar exacto: voz cambiada del audio original → movimiento del original con la persona nueva → mezcla.
+  async function pasoExacto(): Promise<void> {
+    const ex = job!.exacto;
+    if (!ex) throw new Error('El video no está preparado para clonar');
+    if (p.paso === 'voz') {
+      const eleven = await getElevenKey(s!.sb, s!.userId);
+      if (!eleven) throw new Error('Falta la clave de ElevenLabs (botón Claves).');
+      if (!ex.audioUrl) { p.paso = 'video'; return; }
+      const voz = await elegirVoz(eleven, p.genero, v!.position);
+      const r = await fetch(ex.audioUrl, { cache: 'no-store' });
+      if (!r.ok) throw new Error('No se pudo leer el audio original');
+      const audio = await cambiarVoz(eleven, voz.id, new Uint8Array(await r.arrayBuffer()));
+      const audioPath = `${s!.userId}/clonador/voz/${vid}-${Date.now()}.mp3`;
+      const audioUrl = await subirBytes(s!.sb, audioPath, audio, 'audio/mpeg');
+      const nueva: Voz = { voiceId: voz.id, voiceName: voz.nombre, audioUrl, audioPath, duracion: ex.duracion, palabras: [], modelo: 'eleven_multilingual_sts_v2' };
+      cambios.voice = nueva;
+      p.costo = { ...p.costo, vozCaracteres: (p.costo?.vozCaracteres ?? 0) + Math.round(ex.duracion * 15) };
+      p.paso = 'video';
+    } else if (p.paso === 'video') {
+      const kie = await getKieKey(s!.sb, s!.userId);
+      if (!kie) throw new Error('Falta la clave de Kie.ai (botón Claves).');
+      if (!p.imagenUrl) throw new Error('Falta la foto de la persona');
+      if (!p.videoTask) {
+        const t = await crearMotion(kie, { imageUrl: p.imagenUrl, videoUrl: ex.refUrl });
+        p.videoTask = t.taskId;
+        p.videoModel = t.model;
+      } else {
+        const e = await estadoAvatar(kie, p.videoTask);
+        if (e.estado === 'listo') {
+          p.videoUrl = e.urls[0];
+          p.costo = { ...p.costo, videoUsd: Math.round(((p.costo?.videoUsd ?? 0) + ex.duracion * USD_MOTION_POR_SEGUNDO) * 100) / 100 };
+          p.paso = 'montaje';
+        } else if (e.estado === 'fallo') {
+          throw new Error(`El clon falló en Kie: ${e.error ?? 'sin detalle'}`);
+        }
+      }
+    } else if (p.paso === 'montaje') {
+      if (!p.videoUrl) throw new Error('Falta el video');
+      const voz = (cambios.voice as Voz | undefined) ?? v!.voice;
+      const bytes = await mezclarAudio(p.videoUrl, voz?.audioUrl ?? null);
+      const finalPath = `${s!.userId}/clonador/final/${v!.code ?? vid}-${Date.now()}.mp4`;
+      cambios.final_url = await subirBytes(s!.sb, finalPath, bytes, 'video/mp4');
+      cambios.final_path = finalPath;
+      cambios.status = 'listo';
+      p.paso = 'listo';
+    } else if (p.paso === 'imagen') {
+      p.paso = 'voz';
+    }
+  }
+
   try {
-    if (p.paso === 'imagen') {
+    if (p.modo === 'exacto') {
+      await pasoExacto();
+    } else if (p.paso === 'imagen') {
       if (!p.personaPrompt) {
         p.imagenUrl = job.frame_url;
         p.paso = 'voz';
