@@ -754,12 +754,14 @@ DOCTRINA DE ANUNCIO:
 - Coherencia: mismo personaje, misma ropa y mismo lugar mientras la historia no cambie de escena; la historia avanza en orden lógico.
 - Casting: los personajes se ven como el avatar, ligeramente exagerados en el rasgo que vende (más hinchada al despertar, panza más notoria), siempre creíbles y amables, gente normal mexicana, no modelos.
 - El CTA es visible y fuerte; la prueba de producto (empaque, piel real, tatuaje real) va con toma real o con la foto de referencia exacta.
-- Nada de promesas que la marca no puede cumplir; en salud nada de antes/después del cuerpo ni lesiones.
+- Nada de promesas que la marca no puede cumplir. En salud la inflamación/hinchazón se ve CLARA cuando la toma la pide (es el gancho) y el cambio después es notorio, pero nunca como herida, moretón, sarpullido o sangre.
+- Producto: si sale, es idéntico a la foto real (forma, etiqueta, tapa, gotero) y se usa como se usa de verdad (gotero: frasco vertical, gotas con la pipeta).
+- Con varios personajes, cada acción la hace el personaje que dice el guion (el del problema es el que toma el producto); nunca cambiar papeles.
 - Español mexicano coloquial en todo lo que se dice o se lee; números en vez de adjetivos.
 REGLAS DE PROMPT DE IMAGEN/VIDEO (en inglés):
 - Prohibido escribir "iPhone", "smartphone", "selfie", "front camera", "screen", "camera app": el modelo dibuja el teléfono y su interfaz. Para tomas tipo selfie usa "close eye-level shot, filmed at arm's length, the phone is never visible".
 - Un teléfono solo aparece si es parte de la acción (lo sostiene y lo mira), nunca enmarcando la imagen.
-- Marcas en la piel, hinchazón o enrojecimiento: siempre "faint, subtle, natural", nunca "deep red", herida, moretón o sangre.
+- Marcas en la piel: "faint, natural", nunca "deep red", herida, moretón o sangre. La hinchazón de cara o cuerpo sí se describe claramente visible cuando es el punto de la toma.
 - Nada de texto, subtítulos, logos ni marcas de agua dentro de la imagen.`;
 
 async function agCreativo(p) {
@@ -825,6 +827,9 @@ async function urlParaKie(ref) {
   return r.url;
 }
 function refsDe(p, ids) { return (ids || []).map(id => (p.refs || []).find(r => r.id === id)).filter(Boolean); }
+// Foto real del producto del proyecto (frasco, empaque, bote…).
+function refProducto(p) { return (p.refs || []).find(r => r.assetId && /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i.test(r.nota || '')) || null; }
+const MUESTRA_PRODUCTO = /frasco|gotero|pipeta|bote\b|botella|envase|empaque|producto|bottle|dropper|pipette|jar|package|product|herbasana|skinglow/i;
 
 async function generarHoja(pid, perId) {
   const p = proyecto(); const per = p.personajes.find(x => x.id === perId); if (!per) return;
@@ -844,12 +849,17 @@ async function generarFrame(pid, escId, opts = {}) {
   for (const perId of e.personajes || []) { const per = p.personajes.find(y => y.id === perId); if (per && per.hoja && per.hoja.assetId) urls.push(await urlParaKie(per.hoja)); }
   const otras = (e.refsEscenas || []).map(id => p.escenas.find(y => y.id === id)).filter(y => y && y.id !== e.id && y.frame && y.frame.assetId);
   for (const y of otras) urls.push(await urlParaKie(y.frame));
-  for (const r of refsDe(p, e.refs)) urls.push(await urlParaKie(r));
+  const refsEsc = refsDe(p, e.refs);
+  const prod = refProducto(p);
+  const conProducto = !!(prod && MUESTRA_PRODUCTO.test(`${e.titulo || ''} ${e.descripcion || ''} ${e.prompt_imagen || ''} ${opts.instruccion || ''}`));
+  if (conProducto && !refsEsc.some(r => r.id === prod.id)) refsEsc.unshift(prod);
+  for (const r of refsEsc) urls.push(await urlParaKie(r));
+  const notaProducto = conProducto ? ' PRODUCT: the product must be an exact copy of the product reference photo (same bottle shape, size, colours, cap, dropper and label design), fully visible, in focus, label facing the camera, never hidden or invented. A dropper bottle stays upright; drops are dispensed only with its glass pipette held vertically over the glass, never by tilting, squeezing or pouring the bottle.' : '';
   const nombres = (e.personajes || []).map(id => (p.personajes.find(y => y.id === id) || {}).nombre).filter(Boolean);
   const notaOtras = otras.length ? ` Use the reference frame${otras.length > 1 ? 's' : ''} from the other scene${otras.length > 1 ? 's' : ''} to keep the same people, faces, wardrobe and location where they appear.` : '';
   const prompt = editar
-    ? `Edit the FIRST provided image. Change only this: ${opts.instruccion}. Keep everything else exactly as in the first image: same people, faces, ages, wardrobe, framing, camera angle, light and location.${notaOtras} Photorealistic, vertical 9:16. No text, no captions, no logos.`
-    : `${e.prompt_imagen}${nombres.length ? ` Keep ${nombres.join(' and ')} exactly as in the character reference sheet (same face, hair, age and wardrobe).` : ''}${notaOtras} Vertical 9:16 frame. No text, no captions, no logos.`;
+    ? `Edit the FIRST provided image. Change only this: ${opts.instruccion}. Keep everything else exactly as in the first image: same people, faces, ages, wardrobe, framing, camera angle, light and location.${notaOtras}${notaProducto} Photorealistic, vertical 9:16. No text, no captions, no added logos.`
+    : `${e.prompt_imagen}${nombres.length ? ` Keep ${nombres.join(' and ')} exactly as in the character reference sheet (same face, hair, age and wardrobe).` : ''}${notaOtras}${notaProducto}${nombres.length > 1 ? ' Each action belongs to the character the scene names; match each person by face and wardrobe from their sheet, never swap roles.' : ''} Vertical 9:16 frame. No text, no captions, no added logos.`;
   const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls.slice(0, MODELOS_IMG[m].maxRefs), aspect_ratio: '9:16', resolution: S.ajustes.resImg, output_format: 'png' } });
   await mutar(pid, x => {
     const q = x.escenas.find(y => y.id === escId);
@@ -955,7 +965,8 @@ async function qaImagen(pid, ruta, assetId, opts = {}) {
   const esHoja = ruta[0] === 'personajes';
   const item = (p[ruta[0]] || []).find(y => y.id === ruta[1]); if (!item) return;
   const hojaId = !esHoja ? ((item.personajes || []).map(id => (p.personajes.find(y => y.id === id) || {}).hoja).find(h => h && h.assetId) || {}).assetId : null;
-  const r = await kie('revisar_imagen', { assetId, hojaId, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
+  const prod = !esHoja ? refProducto(p) : null;
+  const r = await kie('revisar_imagen', { assetId, hojaId, productoId: prod && MUESTRA_PRODUCTO.test((item.titulo || '') + ' ' + (item.descripcion || '') + ' ' + (item.prompt_imagen || '')) ? prod.assetId : null, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
   const intentos = (item.qaIntentos || 0);
   await mutar(pid, x => setObj(x, ruta, o => { if (o.assetId === assetId) o.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas || [], intento: intentos }; }));
   if (r.ok) { if (intentos) await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (q) q.qaIntentos = 0; }); return; }

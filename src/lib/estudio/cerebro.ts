@@ -59,7 +59,7 @@ export function compilarPrompt(prompt: string, o: { modelo: string; marca?: stri
   const extra: string[] = [];
 
   extra.push('HARD RULES: the image is a real-world scene, NOT a screenshot: no phone frame, no camera app interface, no record button, no status bar, no on-screen captions, no watermark, no added text or logos.');
-  if (salud) extra.push('HEALTH SAFETY: any skin mark, swelling or redness must look subtle and harmless; never a wound, bite, rash, bruise, blood or medical injury; no before/after body comparison.');
+  if (salud) extra.push('HEALTH SAFETY: puffiness or swelling may be clearly visible when the shot is about it, but it must look natural and harmless; skin marks stay faint; never a wound, bite, rash, bruise, blood or medical injury.');
   if (esHoja) extra.push('CASTING: this person must instantly read as the target customer of the ad: slightly exaggerate their defining traits (for example a puffier face or rounder belly when the ad is about swelling) while staying realistic, natural and likable. Plain studio sheet, no phone, no device.');
   if (esVideo) extra.push('Keep anatomy natural (hands, fingers, faces); no morphing; no phone or screen interface appears.');
   const reglas = [...(o.reglas?.general ?? []), ...(o.reglas?.marca ?? [])];
@@ -78,18 +78,20 @@ const QA = `Eres el control de calidad de un estudio de anuncios para Meta y Tik
 Falla si:
 - Se ve un teléfono enmarcando la imagen, la interfaz de la cámara, botones de grabar, barra de estado, o texto/subtítulos/marcas de agua añadidos.
 - Hay anatomía rota (dedos de más o fundidos, caras deformes, extremidades raras).
-- En salud o piel: una marca, hinchazón o enrojecimiento que parezca herida, mordida, sarpullido, moretón o sangre.
+- En salud o piel: algo que parezca herida, mordida, sarpullido, moretón o sangre. (La hinchazón visible está bien si la toma la pide; falla si la toma pide hinchazón o cambio drástico y no se nota.)
+- Con varios personajes: la acción la hace otro personaje distinto al que pide la toma.
 - La imagen no muestra lo que pide la toma (otra acción, otro lugar, falta el producto o la persona clave).
 - (Si te doy la hoja del personaje) la persona no se parece a la de la hoja.
 - Algo se ve claramente falso o ridículo para un anuncio realista (si el formato es realista).
 
 Responde SOLO JSON: {"ok": true|false, "problemas": ["en español, corto"], "correccion": "instrucción en INGLÉS para corregir el prompt, vacía si ok"}`;
 
-export async function revisarImagen(o: { imagenUrl: string; descripcion: string; prompt: string; hojaUrl?: string | null; marca?: string }): Promise<RevisionImagen> {
+export async function revisarImagen(o: { imagenUrl: string; descripcion: string; prompt: string; hojaUrl?: string | null; productoUrl?: string | null; marca?: string }): Promise<RevisionImagen> {
   const contenido: Anthropic.Messages.ContentBlockParam[] = [
     { type: 'image', source: { type: 'url', url: o.imagenUrl } },
   ];
   if (o.hojaUrl) contenido.push({ type: 'text', text: 'Hoja del personaje (referencia de cara):' }, { type: 'image', source: { type: 'url', url: o.hojaUrl } });
+  if (o.productoUrl) contenido.push({ type: 'text', text: 'Foto REAL del producto: si aparece en la imagen debe ser idéntico (forma, etiqueta, tapa, gotero), verse completo y de frente, y usarse bien (gotero: frasco vertical, gotas con la pipeta). Falla si no aparece cuando la toma lo pide, si está inventado o mal usado.' }, { type: 'image', source: { type: 'url', url: o.productoUrl } });
   contenido.push({ type: 'text', text: `Marca: ${o.marca ?? '—'}\nLo que debe verse (toma): ${o.descripcion || '—'}\nPrompt usado: ${o.prompt.slice(0, 1500)}` });
   const msg = await anthropic().messages.create({ model: MODEL, max_tokens: 600, system: QA, messages: [{ role: 'user', content: contenido }] });
   const texto = msg.content.filter((c): c is Anthropic.Messages.TextBlock => c.type === 'text').map((c) => c.text).join('');

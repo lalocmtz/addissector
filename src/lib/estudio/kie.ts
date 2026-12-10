@@ -106,6 +106,7 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
       const r = await revisarImagen({
         imagenUrl: urlAsset(sb, String(input.assetId)),
         hojaUrl: input.hojaId ? urlAsset(sb, String(input.hojaId)) : null,
+        productoUrl: input.productoId ? urlAsset(sb, String(input.productoId)) : null,
         descripcion: String(input.descripcion ?? ''), prompt: String(input.prompt ?? ''), marca: input.marca ? String(input.marca) : undefined,
       });
       return r;
