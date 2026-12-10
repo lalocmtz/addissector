@@ -11,6 +11,15 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['ffmpeg-static'],
   outputFileTracingIncludes: {
     '/api/clonador/**': ['./node_modules/ffmpeg-static/ffmpeg', './assets/fonts/**'],
+    '/api/estudio/**': ['./node_modules/ffmpeg-static/ffmpeg'],
+  },
+  // El Estudio de Anuncios IA es una página propia (public/estudio-app.html);
+  // sus archivos se piden como /_blob/<id> y salen de Supabase.
+  async rewrites() {
+    return [
+      { source: '/estudio', destination: '/estudio-app.html' },
+      { source: '/_blob/:id', destination: '/api/estudio/blob/:id' },
+    ];
   },
   experimental: {
     serverActions: {

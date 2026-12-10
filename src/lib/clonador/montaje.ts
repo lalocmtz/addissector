@@ -260,3 +260,52 @@ export async function mezclarAudio(videoUrl: string, audioUrl: string | null): P
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+// ---------------------------------------------------------------------------
+// Estudio de Anuncios IA (en AdDissector)
+// ---------------------------------------------------------------------------
+
+/** PNG/WebP pesados de KIE → JPEG de alta calidad (≈10× más ligero). */
+export async function aJpeg(bytes: Uint8Array, max = 2048): Promise<Uint8Array> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'jpg-'));
+  try {
+    await writeFile(path.join(dir, 'in'), bytes);
+    await ffmpeg(['-i', 'in', '-vf', `scale='min(${max},iw)':'min(${max},ih)':force_original_aspect_ratio=decrease`, '-q:v', '2', 'out.jpg'], dir);
+    return new Uint8Array(await readFile(path.join(dir, 'out.jpg')));
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Une tomas con sus cortes en un solo MP4 vertical (el "unir_clips" del Estudio). */
+export async function unirClips(o: {
+  urls: string[]; cortes: Array<{ desde?: number; hasta?: number }>; ancho: number; alto: number; fps: number; audio: 'mantener' | 'quitar' | string;
+}): Promise<{ bytes: Uint8Array; duracion: number }> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'unir-'));
+  try {
+    const vf = `scale=${o.ancho}:${o.alto}:force_original_aspect_ratio=increase,crop=${o.ancho}:${o.alto},fps=${o.fps},setsar=1,format=yuv420p`;
+    const lista: string[] = [];
+    for (let i = 0; i < o.urls.length; i++) {
+      await bajar(o.urls[i], path.join(dir, `c${i}`));
+      const c = o.cortes[i] ?? {};
+      const desde = Math.max(0, Number(c.desde) || 0);
+      const hasta = Number(c.hasta) || 0;
+      const corte = ['-ss', desde.toFixed(2)];
+      const largo = hasta > desde ? ['-t', (hasta - desde).toFixed(2)] : [];
+      const conAudio = o.audio !== 'quitar' && /Audio:/.test(await new Promise<string>((res) => {
+        const p = spawn(ffmpegPath as unknown as string, ['-hide_banner', '-i', `c${i}`], { cwd: dir });
+        let e = ''; p.stderr.on('data', (d) => { e += d.toString(); }); p.on('close', () => res(e)); p.on('error', () => res(e));
+      }));
+      const audio = conAudio
+        ? ['-map', '0:v:0', '-map', '0:a:0', '-c:a', 'aac', '-ar', '44100', '-ac', '2']
+        : ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-map', '0:v:0', '-map', '1:a:0', '-shortest', '-c:a', 'aac'];
+      await ffmpeg([...corte, '-i', `c${i}`, ...audio, ...largo, '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', `s${i}.mp4`], dir);
+      lista.push(`file 's${i}.mp4'`);
+    }
+    await writeFile(path.join(dir, 'lista.txt'), lista.join('\n'));
+    await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-c', 'copy', '-movflags', '+faststart', 'final.mp4'], dir);
+    return { bytes: new Uint8Array(await readFile(path.join(dir, 'final.mp4'))), duracion: Math.round((await duracionDe('final.mp4', dir)) * 10) / 10 };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}

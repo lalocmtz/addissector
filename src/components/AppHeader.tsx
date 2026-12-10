@@ -21,7 +21,7 @@ import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope, Copy } from 'lucide-react';
+  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope, Copy, Clapperboard } from 'lucide-react';
 import type { MeData, BrandRow } from '@/lib/use-me';
 import { useT, useLocale, setLocaleCookie, type Locale } from '@/lib/i18n';
 
@@ -36,6 +36,7 @@ const WORK = [
   { href: '/embudo', key: 'nav.funnel', icon: Stethoscope },
   { href: '/lanzar', key: 'nav.launch', icon: Rocket },
   { href: '/clonador', key: 'nav.cloner', icon: Copy },
+  { href: '/estudio', key: 'nav.studioAi', icon: Clapperboard },
   { href: '/biblioteca', key: 'nav.library', icon: Library },
   { href: '/canvas', key: 'nav.canvas', icon: LayoutDashboard },
   { href: '/cerebro', key: 'nav.brain', icon: Brain },
@@ -48,6 +49,7 @@ const WORK = [
 const WORK_TIKTOK = [
   { href: '/tiktok', key: 'nav.tiktok', icon: ShoppingBag },
   { href: '/clonador', key: 'nav.cloner', icon: Copy },
+  { href: '/estudio', key: 'nav.studioAi', icon: Clapperboard },
   { href: '/cerebro', key: 'nav.brain', icon: Brain },
   { href: '/canvas', key: 'nav.canvas', icon: LayoutDashboard },
 ] as const;
@@ -85,7 +87,14 @@ export default function AppHeader({ me, activeBrand, onBrandChange }: AppHeaderP
     (href === '/biblioteca' && pathname.startsWith('/analyze')) ||
     (href === '/workshop' && (pathname.startsWith('/experiments') || pathname.startsWith('/strategy') || pathname.startsWith('/plan')));
 
-  const item = (href: string, key: string, Icon: typeof Library) => (
+  const item = (href: string, key: string, Icon: typeof Library) => href === '/estudio' ? (
+    // El Estudio es una página aparte (HTML propio): enlace normal, no navegación de Next.
+    <a key={href} href={href}
+      className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors text-ink-2 hover:bg-surface-2 hover:text-ink">
+      <Icon className="w-4 h-4 shrink-0" />
+      <span className="truncate">{t(key)}</span>
+    </a>
+  ) : (
     <Link
       key={href}
       href={href}

@@ -1,0 +1,1594 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Estudio de Anuncios IA · AdDissector</title>
+<meta name="claude:search" content="Estudio de producción de anuncios en video con IA: de la idea al guion, storyboard en imágenes, animación de cada escena y montaje. Proyectos por marca con personajes, referencias y cerebro de marca. Panel de trabajo con pestañas por etapa.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: sala de producción — lista de proyectos a la izquierda, mesa de trabajo por etapas a la derecha; tarjetas de cuadro 9:16 como un storyboard de rodaje */
+:root{
+  --bg:#F3F4F6; --panel:#FFFFFF; --ink:#14171F; --muted:#5B6270; --line:#D9DCE3; --soft:#E9EBF0;
+  --accent:#2F3BD6; --accent-ink:#FFFFFF; --rec:#D3263A; --ok:#1C7C4B; --warn:#A35F00;
+  --tally:#FFD84D; --tally-ink:#1A1600;
+  --f-display:"Archivo","Helvetica Neue",Arial,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1117; --panel:#171A22; --ink:#E9EBF2; --muted:#9AA1B2; --line:#2A2F3B; --soft:#1F2330;
+  --accent:#8D96FF; --accent-ink:#0B0D1A; --rec:#FF5A6C; --ok:#4CC98A; --warn:#F0A63C;
+  --tally:#FFD84D; --tally-ink:#1A1600; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1117; --panel:#171A22; --ink:#E9EBF2; --muted:#9AA1B2; --line:#2A2F3B; --soft:#1F2330;
+  --accent:#8D96FF; --accent-ink:#0B0D1A; --rec:#FF5A6C; --ok:#4CC98A; --warn:#F0A63C;
+  --tally:#FFD84D; --tally-ink:#1A1600; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--panel)}
+.mark{font-family:var(--f-display);font-weight:800;letter-spacing:-.02em;font-size:18px;display:flex;align-items:center;gap:8px}
+.mark i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rec)}
+.top .sp{flex:1}
+.chip{font-family:var(--f-mono);font-size:12px;padding:4px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.chip.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
+.chip.bad{color:var(--rec);border-color:color-mix(in srgb,var(--rec) 40%,var(--line))}
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1500px;margin:0 auto}
+@media (max-width:820px){.wrap{grid-template-columns:minmax(0,1fr)}}
+aside{display:flex;flex-direction:column;gap:8px;min-width:0}
+aside h2,.h{font-family:var(--f-display);font-weight:800;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:4px 0}
+.proj{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:var(--r);border:1px solid transparent;cursor:pointer;background:transparent;text-align:left;color:var(--ink);font:inherit}
+.proj:hover{background:var(--soft)}
+.proj.on{background:var(--panel);border-color:var(--line)}
+.proj b{font-weight:600}
+.proj small{color:var(--muted);font-size:12px}
+main{min-width:0;display:flex;flex-direction:column;gap:14px}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.tab{font:inherit;background:none;border:0;border-bottom:3px solid transparent;padding:10px 12px;color:var(--muted);cursor:pointer;white-space:nowrap;display:flex;gap:6px;align-items:center}
+.tab .n{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.tab.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.tab .dot{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.tab .dot.done{background:var(--ok)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:500;min-width:0}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-width:0}
+textarea{resize:vertical;min-height:70px}
+textarea.code{font-family:var(--f-mono);font-size:12px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-weight:500;display:inline-flex;gap:6px;align-items:center}
+.btn:hover{border-color:var(--muted)}
+.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.agent{background:var(--tally);color:var(--tally-ink);border-color:var(--tally);font-weight:600}
+.btn.sm{padding:5px 9px;font-size:12px}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--rec)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+h1{font-family:var(--f-display);font-weight:800;font-size:24px;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h3{font-family:var(--f-display);font-weight:600;font-size:16px;margin:0}
+p{margin:0}
+.muted{color:var(--muted)}
+.mono{font-family:var(--f-mono);font-size:12px}
+.note{font-size:13px;color:var(--muted);max-width:75ch}
+.banner{border:1px solid var(--line);border-left:4px solid var(--warn);background:var(--panel);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.banner.err{border-left-color:var(--rec)}
+.banner ol{margin:4px 0 0;padding-left:20px}
+.concepts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.concept{display:flex;flex-direction:column;gap:8px}
+.concept.on{outline:2px solid var(--accent)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r)}
+table{border-collapse:collapse;width:100%;min-width:860px}
+th,td{border-bottom:1px solid var(--line);padding:6px;vertical-align:top;text-align:left}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:var(--soft);font-weight:600}
+td textarea{min-height:56px;font-size:13px}
+td input{font-size:13px}
+.tc{font-family:var(--f-mono);font-size:12px;font-variant-numeric:tabular-nums}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.frame{display:flex;flex-direction:column;gap:8px}
+.shot{position:relative;aspect-ratio:9/16;max-width:100%;border-radius:8px;background:var(--soft);border:1px solid var(--line);overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);font-size:12px;padding:10px}
+.shot img,.shot video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.shot .tagl{position:absolute;top:6px;left:6px;z-index:2;background:var(--panel);color:var(--ink);font-family:var(--f-mono);font-size:11px;padding:2px 6px;border-radius:6px;border:1px solid var(--line)}
+.shot .tagr{position:absolute;top:6px;right:6px;z-index:2;font-family:var(--f-mono);font-size:11px;padding:2px 6px;border-radius:6px}
+.tagr.ok{background:var(--ok);color:#fff}
+.tagr.run{background:var(--tally);color:var(--tally-ink)}
+.tagr.err{background:var(--rec);color:#fff}
+.falla{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--rec) 10%,transparent);border:1px solid color-mix(in srgb,var(--rec) 35%,var(--line));font-size:12.5px}
+.falla small{color:var(--muted);font-family:var(--f-mono);font-size:11px;overflow-wrap:anywhere}
+.proj-acc{display:flex;gap:6px;flex-wrap:wrap}
+.archivo summary{cursor:pointer;color:var(--muted);font-size:12px;padding:8px 12px}
+.titulo-in{font-family:var(--f-display);font-weight:800;font-size:24px;letter-spacing:-.02em;border:1px solid transparent;background:transparent;color:var(--ink);padding:2px 6px;margin-left:-6px;border-radius:8px;width:100%}
+.titulo-in:hover,.titulo-in:focus{border-color:var(--line);background:var(--panel)}
+.tagr.real{background:var(--ink);color:var(--panel)}
+.pill{font-family:var(--f-mono);font-size:11px;padding:2px 7px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--muted)}
+.refs{display:flex;gap:8px;flex-wrap:wrap}
+.ref{width:84px;display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}
+.ref .th{width:84px;height:84px;border-radius:8px;overflow:hidden;background:var(--soft);border:1px solid var(--line)}
+.ref .th img{width:100%;height:100%;object-fit:cover}
+.checks{display:flex;gap:6px;flex-wrap:wrap}
+.checks label{flex-direction:row;align-items:center;gap:4px;font-size:12px;color:var(--ink)}
+.checks input{width:auto}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+.toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));right:max(16px,env(safe-area-inset-right,0px));background:var(--ink);color:var(--panel);padding:10px 14px;border-radius:8px;font-size:13px;z-index:20;max-width:min(420px,calc(100vw - 32px))}
+.empty{padding:28px;text-align:center;color:var(--muted);display:flex;flex-direction:column;gap:10px;align-items:center}
+.review li{margin-bottom:6px}
+.sum{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
+.sum b{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+pre.sheet{white-space:pre-wrap;font-family:var(--f-mono);font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;max-height:420px;overflow:auto;margin:0}
+.order{display:flex;flex-direction:column;gap:6px}
+.orow{display:flex;gap:10px;align-items:center;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.orow .mini{width:40px;aspect-ratio:9/16;border-radius:4px;overflow:hidden;background:var(--soft);flex:none}
+.orow .mini img{width:100%;height:100%;object-fit:cover}
+.orow .t{flex:1;min-width:0;font-size:13px}
+.montaje-top{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.montaje-top video,.tl video{width:100%;height:100%;object-fit:cover;background:#000}
+.timeline{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.tl{display:flex;flex-direction:column;gap:8px;padding:10px}
+.tl.off{opacity:.5}
+.tl input[type=range]{width:100%;padding:0;accent-color:var(--accent)}
+.trimbar{position:relative;height:8px;border-radius:4px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
+.trimbar i{position:absolute;top:0;bottom:0;background:var(--accent)}
+.corr{display:flex;flex-direction:column;gap:12px;border-left:4px solid var(--accent)}
+.corr-grid{display:grid;grid-template-columns:minmax(180px,260px) 1fr;gap:16px}
+@media (max-width:640px){.corr-grid{grid-template-columns:1fr}}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto;padding:2px}
+.msg{padding:8px 10px;border-radius:10px;font-size:13.5px;max-width:92%}
+.msg p{margin:2px 0 0;white-space:pre-wrap}
+.msg.yo{align-self:flex-end;background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line))}
+.msg.dir{align-self:flex-start;background:var(--soft);border:1px solid var(--line)}
+.hist{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.hist-b{width:48px;aspect-ratio:9/16;padding:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:pointer;background:var(--soft)}
+.hist-b img{width:100%;height:100%;object-fit:cover}
+details summary{cursor:pointer;font-weight:600}
+#marcaBox{display:flex;flex-direction:column;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.mlabel{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.pill.warnp{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,var(--line))}
+</style>
+
+<div class="top">
+  <div class="mark"><i aria-hidden="true"></i>Estudio de Anuncios IA</div>
+  <div class="sp"></div>
+  <span class="chip" id="chipAgents">Agentes: conectando…</span>
+  <span class="chip" id="chipKie">KIE: conectando…</span>
+  <span class="chip" id="chipEspacio" style="cursor:pointer" title="Ajustes → Espacio de archivos">Espacio: …</span>
+  <button class="btn sm ghost" id="btnAjustes">Ajustes</button>
+</div>
+<div class="wrap">
+  <aside>
+    <div id="marcaBox"></div>
+    <button class="btn pri" id="btnNuevo">+ Nuevo anuncio</button>
+    <h2>Proyectos</h2>
+    <div id="lista"><p class="muted" style="padding:8px">Cargando proyectos…</p></div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div id="toastHost"></div>
+
+<script>
+// =============================================================================
+// Estudio de Anuncios IA en AdDissector: reemplaza las capacidades del artifact
+// de claude.ai (db, archivos, conector KIE, agentes, descargas) por el servidor
+// propio + Supabase. Sin límite de 1 GB.
+// =============================================================================
+(() => {
+  const err = async (r) => { const d = await r.json().catch(() => ({})); throw { code: d.code || (r.status === 401 ? 'not_granted' : 'upstream_error'), message: d.message || d.error || ('HTTP ' + r.status) }; };
+  const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) await err(r); return r.json(); };
+  try { if (!localStorage.getItem('estudio.kieKey')) localStorage.setItem('estudio.kieKey', 'servidor'); } catch {}
+
+  const subs = {};
+  function coleccion(col) {
+    return {
+      onSnapshot(cb, onErr) {
+        let since = null, vivo = true;
+        const tick = async () => {
+          if (!vivo) return;
+          try {
+            const r = await fetch('/api/estudio/db?col=' + col + (since ? '&since=' + encodeURIComponent(since) : ''));
+            if (!r.ok) await err(r);
+            const d = await r.json();
+            const cambios = d.items.map(it => ({ type: it.deleted ? 'removed' : (since ? 'modified' : 'added'), doc: { id: it.id, data: () => it.data } }));
+            if (d.items.length) since = d.items[d.items.length - 1].updated_at; else if (!since) since = d.ahora;
+            if (cambios.length || !subs[col]) { subs[col] = true; cb({ docChanges: () => cambios }); }
+          } catch (e) { if (onErr) onErr(e); }
+          setTimeout(tick, document.hidden ? 15000 : 4000);
+        };
+        tick();
+        return () => { vivo = false; };
+      },
+    };
+  }
+  const db = {
+    doc: (path) => ({
+      set: (data) => post('/api/estudio/db', { op: 'set', path, data }),
+      delete: () => post('/api/estudio/db', { op: 'delete', path }),
+    }),
+    collection: (col) => coleccion(col),
+  };
+  const assets = {
+    async upload(blob, opts) {
+      const type = (opts && opts.type) || blob.type || 'application/octet-stream';
+      const f = await post('/api/estudio/assets', { type, size: blob.size });
+      const r = await fetch(f.signedUrl, { method: 'PUT', headers: { 'Content-Type': type, 'x-upsert': 'true' }, body: blob });
+      if (!r.ok) throw { code: 'store_unavailable', message: 'No se pudo subir el archivo (' + r.status + ')' };
+      return { id: f.id, url: '/_blob/' + f.id, sizeBytes: blob.size, contentType: type };
+    },
+    async list() { const r = await fetch('/api/estudio/assets'); if (!r.ok) await err(r); return r.json(); },
+    async delete(id) { const r = await fetch('/api/estudio/assets?id=' + encodeURIComponent(id), { method: 'DELETE' }); if (!r.ok) await err(r); return r.json(); },
+  };
+  const mcp = { async callTool(_server, tool, input) { return post('/api/estudio/kie', { tool, input }); } };
+  const aDataUrl = (b) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); });
+  const sample = {
+    async json(prompt, opts) {
+      const images = [];
+      for (const im of (opts && opts.images) || []) images.push(typeof im === 'string' ? im : await aDataUrl(im));
+      const d = await post('/api/estudio/ia', { prompt, images });
+      return d.result;
+    },
+    async limits() { return { images: { maxCount: 8 } }; },
+  };
+  const downloads = {
+    async save({ filename, data }) {
+      const b = data instanceof Blob ? data : new Blob([data], { type: 'text/plain' });
+      const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = filename || 'archivo';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    },
+  };
+  const caps = { db, assets, mcp, sample, downloads };
+  window.claude = { use: async (n) => caps[n] || null };
+})();
+</script>
+<script>
+(() => {
+'use strict';
+// ================= Constantes =================
+const SERVER = 'KIE CONECTOR';
+const CHUNK = 600000;
+
+const MARCAS = {
+  feelink: {
+    nombre: 'Feel Ink',
+    ficha: `Feel Ink (México): tatuajes semipermanentes de jagua. Se aplican con toalla húmeda en ~30 segundos. Empiezan invisibles y se revelan en 24-48 horas como un tatuaje real. Duran 1-2 semanas (hasta ~15 días) y se van solos. Resisten agua, sol y sudor. Aspecto hiperrealista: no brillan ni se levantan de las orillas porque tiñen la piel. Más de 350 diseños o diseño personalizado. Oferta vigente: compra 4, paga solo 3, y el envío es gratis por tiempo limitado. Público principal: hombres 24-35 en México; también mujeres jóvenes. Objeciones frecuentes: "¿se ve falso?", "¿cómo se quita?", "¿dónde lo compro?", "¿cuánto cuesta?". Dolores: miedo a un tatuaje permanente, arrepentirse, reacción de papás/pareja/trabajo, probar antes de tatuarse.`,
+    reglas: `- La piel con el tatuaje Feel Ink real SIEMPRE es toma real (grabada); la IA nunca genera el tatuaje Feel Ink como prueba del producto. La IA sí hace escenas de historia, reacciones, contexto y otros productos (henna, calcomanías, impresos) para contrastar.
+- No mostrar símbolos de odio ni logos/marcas ajenas. Sin contenido sexual explícito.
+- CTA visible y fuerte en pantalla (ej. "Checa la oferta de hoy", "Haz clic aquí").
+- Español mexicano coloquial, cómplice, directo.
+- No prometer "para siempre"; dura 1-2 semanas.`,
+  },
+  skinglow: {
+    nombre: 'Skinglow',
+    ficha: `Skinglow (México): crema aclarante corporal para zonas oscuras (axilas, entrepierna, codos, rodillas). Ingredientes: niacinamida, ácido glicólico, karité. Resultados visibles desde el día 13. Fórmula aprobada por dermatólogos. Garantía: si no ves cambios, te devolvemos tu dinero. Público: mujeres.`,
+    reglas: `- La zona íntima se nombra, no se muestra. Sin segunda persona sobre el cuerpo de quien mira ("tu axila oscura" no).
+- Tiempo: "desde el día 13", nunca menos.
+- "Aclara y unifica el tono" (nunca "elimina", "blanquea", "para siempre").
+- Sin competidores. El frasco nunca se genera con IA: se usa foto real.
+- Sin caras humanas hiperrealistas en estilo CGI macro. Paleta rosa/blush/crema/plum.`,
+  },
+  otra: { nombre: 'Otra marca', ficha: '', reglas: '' },
+};
+
+const FORMATOS = {
+  hibrido: { nombre: 'Híbrido: IA + toma real', estilo: 'photorealistic vertical smartphone footage, iPhone 15 Pro main camera 24mm, natural daylight, authentic everyday Mexican locations, real skin texture and pores, slight handheld micro-shake, no beauty filter', uso: 'Hook e historia con IA realista, producto con tomas reales. Ideal Feel Ink.' },
+  drama: { nombre: 'Drama realista (telenovela IA)', estilo: 'photorealistic cinematic drama, shot on ARRI Alexa with 35mm and 50mm lenses, f/2.0 shallow depth of field, motivated practical lighting 3200K interiors, natural skin texture, soap-opera blocking, actors look like real Mexican people', uso: 'Historia larga con conflicto, giro, ayudante y pago. Sin marca en el primer minuto.' },
+  pixar: { nombre: 'Animación 3D estilo Pixar', estilo: 'stylized 3D animated feature film look, soft global illumination, subsurface scattering skin, large expressive eyes, rounded appealing proportions, rich saturated color, 50mm shallow depth of field', uso: 'Personaje carismático, tono cómplice o aspiracional.' },
+  clay: { nombre: 'Clay motion (plastilina)', estilo: 'stop-motion claymation, handmade plasticine characters with visible fingerprints and tool marks, miniature practical sets made of clay and cardboard, warm practical lighting 3000K, slight stop-motion texture', uso: 'Humor, metáforas visuales, historias cortas con personaje.' },
+  explicativo: { nombre: 'Explicativo simple 2D', estilo: 'clean flat 2D explainer illustration, minimal geometric shapes, off-white background #F7F6F3, one accent color, thick rounded dark outlines, generous negative space, simple friendly characters, no gradients', uso: 'Explicar mecanismo u objeciones en pasos muy simples.' },
+  wireframe: { nombre: 'Wireframe / rayos X', estilo: 'glowing wireframe 3D animation, thin cyan-white lines on deep navy background #0B1530, technical x-ray diagram look, subtle bloom, orbiting camera', uso: 'Mostrar lo que no se ve: causa raíz, mecanismo.' },
+  azul3d: { nombre: '3D fondo azul (estilo Zack D.)', estilo: 'hyper-detailed 3D render on a seamless saturated blue studio background #1F6FEB, soft top key light, realistic props, single continuous camera move, clean and calm', uso: 'Explicativo curioso con una sola toma continua.' },
+  ugc: { nombre: 'UGC con IA (selfie)', estilo: 'handheld iPhone front camera selfie video look, natural window light, authentic imperfect framing, person talks to camera, casual Mexican home or street', uso: 'Testimonio o reacción hablando a cámara.' },
+};
+
+const ESTRUCTURAS = {
+  hook_historia: { nombre: 'Hook + historia + producto (relación abierta)', beats: ['Hook (0-3 s): frase o escena que detiene el scroll', 'Historia (3-9 s): analogía o situación del personaje', 'Frustración (9-15 s): lo que probó antes y falló', 'Solución (15-24 s): el producto, tomas reales con beneficios en pantalla', 'CTA fuerte (24-30 s): oferta y clic'] },
+  hook_avatar: { nombre: 'Hook de avatar + guion base', beats: ['Hook IA (0-3 s): escena del avatar con conflicto', 'Historia (3-7 s): qué pasó', 'Puente a toma real', 'Guion base del producto (tomas reales)', 'CTA'] },
+  drama7: { nombre: 'Drama: 7 momentos', beats: ['1 La pelea: conflicto desde la primera línea', '2 El giro: alguien dice lo que nadie decía', '3 La prueba del problema: cuánto tiempo lleva con eso', '4 El ayudante: alguien con autoridad trae la solución', '5 El mecanismo: por qué funciona, dicho en escena', '6 La oferta en personaje: una línea de diálogo', '7 El pago: quien dudó lo nota; vuelve el objeto del inicio'] },
+  loop6: { nombre: 'Loop emocional (6 pasos)', beats: ['Hook emocional: problema sensible, causa escondida', 'Revelar el problema real y lo que ya probó', 'Subir lo que está en juego', 'Presentar la solución y su mecanismo simple', 'Credibilidad comprobable', 'Cerrar el loop: vuelve al conflicto resuelto + CTA'] },
+  transformacion8: { nombre: 'Transformación (8 pasos)', beats: ['¿Qué pasa si…? hook', 'Duda del día uno', 'Primer logro', 'Construir resultados + mecanismo', 'La transformación', 'Pago emocional', 'Manejar la objeción principal', 'Cierre: prueba social, oferta, CTA'] },
+  wireframe13: { nombre: 'Wireframe (13 beats)', beats: ['Alguien cercano señala la inseguridad', 'Llamada al avatar', 'Lo que probó 1', 'Lo que probó 2', 'Lo que probó 3', 'Causa raíz oculta', 'Introducción del producto', 'Demostración de 3 s', 'Transformación', 'Regreso a la vida de antes', 'Razón para comprar más de uno', 'Cierre emocional', 'CTA'] },
+  explicativo: { nombre: 'Explicativo de curiosidad', beats: ['Pregunta o dato que pica la curiosidad', 'Respuesta visual inmediata', 'Mecanismo en 2-3 pasos', 'Prueba o contraste', 'CTA'] },
+  libre: { nombre: 'Libre (que el agente decida)', beats: [] },
+};
+
+const MODELOS_IMG = {
+  'nano-banana-pro': { nombre: 'Nano Banana Pro', usd: 0.09, maxRefs: 8 },
+  'nano-banana-2': { nombre: 'Nano Banana 2', usd: 0.04, maxRefs: 10 },
+};
+const MODELOS_VID = {
+  'google/gemini-omni-flash-1-2': { nombre: 'Gemini Omni 1.2 Flash', usdS: 0.02, min: 3, max: 15, maxFL: 10 },
+  'bytedance/seedance-2': { nombre: 'Seedance 2.0', usdS: 0.057, min: 4, max: 15, maxFL: 15 },
+  'kling-3.0/video': { nombre: 'Kling 3.0', usdS: 0.0755, min: 3, max: 15, maxFL: 15 },
+};
+const VOCES = [
+  ['cjVigY5qzO86Huf0OWal', 'Eric · tranquilo, confiable'], ['IKne3meq5aSn9XLyUdCD', 'Charlie · grave'], ['iP95p4xoKVk53GoZ742B', 'Chris · carismático'],
+  ['TX3LPaxmHKxFdv7VOQHJ', 'Liam'], ['bIHbv24MWmeRgasZH58o', 'Will · optimista'], ['CwhRBWXzGAHq8TQ4Fs17', 'Roger · casual'],
+  ['N2lVS1w4EtoT3dr4eOWO', 'Callum · pícaro'], ['pNInz6obpgDQGcFmaJgB', 'Adam · firme'],
+  ['cgSgspJ2msm6clMCkdW9', 'Jessica · juguetona'], ['FGY2WhTYpPnrIDTdsKH5', 'Laura'], ['XrExE9yKIg1WjnnlVkGX', 'Matilda'],
+  ['EXAVITQu4vr4xnSDxMaL', 'Sarah · madura'], ['pFZP5JQG7iQjIQuC4Bku', 'Lily · actriz'], ['Xb7hH8MSUJpSbSDYk0k2', 'Alice · clara'],
+];
+const TABS = [['idea', 'Idea'], ['guion', 'Guion'], ['story', 'Storyboard'], ['anim', 'Animación'], ['entrega', 'Montaje']];
+
+// ================= Estado =================
+const S = {
+  db: null, mcp: null, sample: null, assets: null, downloads: null,
+  proyectos: new Map(), actual: null, tab: 'idea',
+  kie: { estado: 'conectando', creditos: null, error: null },
+  agentes: 'conectando', busy: new Set(), pendingRender: false,
+  ajustes: loadAjustes(), showAjustes: false, revision: null,
+  marcas: new Map(), docs: new Map(), marcaActiva: (() => { try { return localStorage.getItem('estudio.marca') || 'feelink'; } catch { return 'feelink'; } })(),
+  showCerebro: null, showImportar: false, resultadoForm: null, nuevaMarca: false,
+};
+function loadAjustes() {
+  const d = { modeloImg: 'nano-banana-pro', modeloVid: 'google/gemini-omni-flash-1-2', resImg: '2K', resVid: '720p', audioClips: true };
+  try { return Object.assign(d, JSON.parse(localStorage.getItem('estudio.ajustes') || '{}')); } catch { return d; }
+}
+function saveAjustes() { try { localStorage.setItem('estudio.ajustes', JSON.stringify(S.ajustes)); } catch {} }
+function getKey() { try { return localStorage.getItem('estudio.kieKey') || ''; } catch { return S._key || ''; } }
+function setKey(v) { S._key = v; try { if (v) localStorage.setItem('estudio.kieKey', v); else localStorage.removeItem('estudio.kieKey'); } catch {} }
+
+// ================= Utilidades =================
+const $ = (s) => document.querySelector(s);
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (k === 'value') n.value = v;
+    else if (k === 'checked') n.checked = !!v;
+    else n.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const k of kids.flat()) { if (k == null || k === false) continue; n.append(k instanceof Node ? k : document.createTextNode(String(k))); }
+  return n;
+}
+const uid = () => Math.random().toString(36).slice(2, 10);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const fmtUSD = (n) => '$' + (Math.round(n * 100) / 100).toFixed(2) + ' USD';
+function toast(msg, ms = 4200) {
+  const t = el('div', { class: 'toast', role: 'status' }, msg);
+  $('#toastHost').append(t); setTimeout(() => t.remove(), ms);
+}
+function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function blobToB64(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); }); }
+async function compressImage(blob, max = 1536, q = 0.88) {
+  const bmp = await createImageBitmap(blob);
+  const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  let out = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+  if (out.size > 700000) out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.72));
+  return out;
+}
+const blobUrl = (id) => id ? '/_blob/' + id : null;
+function errMsg(e) {
+  if (!e) return 'Error desconocido';
+  const c = e.code;
+  if (c === 'server_not_connected' || c === 'server_not_found') return `El conector "${SERVER}" no está conectado. En claude.ai → Configuración → Plugins, búscalo y dale Conectar.`;
+  if (c === 'needs_reauth') return `Reconecta "${SERVER}" en claude.ai → Ajustes → Conectores.`;
+  if (c === 'not_in_manifest' || c === 'approval_required') return `Este estudio necesita tu permiso para usar "${SERVER}". Vuelve a intentar y acepta el aviso.`;
+  if (c === 'selection_required') return `Tienes más de un conector llamado "${SERVER}". Elige uno en el aviso de claude.ai.`;
+  if (c === 'sin_llave') return 'Pega tu API key de KIE arriba para generar.';
+  if (c === 'tool_error') return 'KIE respondió: ' + (e.message || 'error');
+  if (c === 'rate_limited') return 'Llegaste al límite de uso de los agentes por ahora. Espera un momento.';
+  if (c === 'not_granted') return 'Los agentes están desactivados para este estudio en esta vista.';
+  return (e.message || String(e)).slice(0, 300);
+}
+// Traduce las fallas de KIE a algo accionable
+function explicaFalla(msg, modelo) {
+  const m = String(msg || '');
+  const google = /gemini|nano-banana|veo/.test(String(modelo || ''));
+  if (/sensitive|safety|policy|prohibit|blocked|violat|nsfw|minor|celebrity|person/i.test(m))
+    return (google ? 'El filtro de Google lo bloqueó. ' : 'El filtro de contenido lo bloqueó. ') + 'Suele pasar con piel descubierta, personas que se ven muy jóvenes o un prompt contradictorio. Ajusta ropa, edad o el prompt' + (google ? ', o anímalo con Seedance, que es menos estricto.' : '.');
+  if (/timeout|timed out|time out/i.test(m)) return 'KIE tardó demasiado y canceló. Vuelve a intentarlo; si se repite, baja la duración o cambia de modelo.';
+  if (/credit|balance|insufficient/i.test(m)) return 'No te alcanzan los créditos de KIE. Recarga en kie.ai.';
+  if (/image|frame|url|download|fetch/i.test(m)) return 'KIE no pudo leer la imagen de referencia. Dale "Regenerar" al cuadro o vuelve a intentarlo.';
+  return m || 'KIE no pudo generarlo. Vuelve a intentarlo.';
+}
+function hace(ts) { if (!ts) return ''; const s = Math.max(0, Math.round((Date.now() - ts) / 1000)); return s < 60 ? s + ' s' : Math.round(s / 60) + ' min'; }
+
+// ================= Conexiones =================
+async function kie(tool, input) {
+  if (!S.mcp) throw { code: 'capability_disabled', message: 'Conectores no disponibles en esta vista.' };
+  const k = getKey();
+  if (!k) throw { code: 'sin_llave', message: 'Pega tu API key de KIE arriba.' };
+  const r = await S.mcp.callTool(SERVER, tool, Object.assign({}, input || {}, { kie_key: k }), { cache: false });
+  return r.payload;
+}
+async function refrescarCreditos() {
+  try {
+    const p = await kie('creditos');
+    S.kie = { estado: 'ok', creditos: p && p.creditos, error: null };
+  } catch (e) { S.kie = { estado: 'error', creditos: null, error: e }; }
+  pintarChips();
+}
+function pintarChips() {
+  const k = $('#chipKie');
+  if (S.kie.estado === 'ok') { k.className = 'chip ok'; k.textContent = 'KIE: ' + (S.kie.creditos != null ? Math.round(S.kie.creditos) + ' créditos ≈ ' + fmtUSD(S.kie.creditos * 0.005) : 'conectado'); }
+  else if (S.kie.estado === 'error') { k.className = 'chip bad'; k.textContent = 'KIE: sin conexión'; }
+  else { k.className = 'chip'; k.textContent = 'KIE: conectando…'; }
+  const a = $('#chipAgents');
+  a.className = 'chip ' + (S.agentes === 'ok' ? 'ok' : S.agentes === 'no' ? 'bad' : '');
+  a.textContent = S.agentes === 'ok' ? 'Agentes: listos' : S.agentes === 'no' ? 'Agentes: no disponibles' : 'Agentes: conectando…';
+}
+
+// ================= Datos (db) =================
+const writeQ = new Map();
+function proyecto() { return S.actual ? S.proyectos.get(S.actual) : null; }
+function mutar(id, fn) {
+  const cur = S.proyectos.get(id); if (!cur) return Promise.resolve();
+  const next = clone(cur); fn(next); next.actualizado = Date.now();
+  S.proyectos.set(id, next); render();
+  const prev = writeQ.get(id) || Promise.resolve();
+  const p = prev.then(() => S.db && S.db.doc('proyectos/' + id).set(S.proyectos.get(id))).catch(e => toast('No se guardó: ' + (e.message || e.code)));
+  writeQ.set(id, p); return p;
+}
+async function crearProyecto() {
+  const id = uid();
+  const p = {
+    id, nombre: 'Anuncio nuevo', marca: S.marcaActiva !== '*' ? S.marcaActiva : 'feelink', idea: '', formato: 'hibrido', estructura: 'hook_historia', modo: 'completo', nHooks: 5,
+    duracion: 30, avatar: '', notas: '', conceptos: [], concepto: null, guion: { beats: [], vo: '' }, refs: [], personajes: [], escenas: [],
+    voz: { texto: '', voice: 'cjVigY5qzO86Huf0OWal', speed: 1 }, entrega: { orden: [], audio: 'mantener' }, creado: Date.now(), actualizado: Date.now(),
+  };
+  S.proyectos.set(id, p); S.actual = id; S.tab = 'idea'; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; render();
+  if (S.db) try { await S.db.doc('proyectos/' + id).set(p); } catch (e) { toast('No se pudo guardar el proyecto: ' + (e.message || e.code)); }
+}
+
+// ---- Animar imágenes sueltas (hooks visuales) ----
+const PROMPT_ZOOM = 'REFS: The first frame is the provided image: begin on it with the same framing, light, skin and location. SHOT: Handheld smartphone footage, one continuous shot, no cuts. A slow, organic push-in toward the tattoo, as if the person filming with a phone takes a small step closer; gentle natural micro-shake and a slight focus breathing. ACT: The arm stays almost still, with only a tiny natural shift of weight. The tattoo stays sharp and identical. LOCK: Same tattoo design, lines, shading, skin texture and background as the first frame; nothing inside the tattoo moves, morphs or animates. Absolutely no subtitles, no captions, no text on screen, no logos added.';
+async function animarImagenes(files) {
+  if (!S.assets) throw new Error('No puedes subir archivos a este estudio con tu permiso actual.');
+  const lista = [...files].filter(f => /^image\//.test(f.type));
+  if (!lista.length) throw new Error('Elige imágenes (jpg, png o webp).');
+  const escenas = [];
+  for (const f of lista) {
+    const comp = await compressImage(f, 2048, 0.9).catch(() => null);
+    const up = comp ? await S.assets.upload(comp, { type: 'image/jpeg' }) : await S.assets.upload(f, { type: f.type });
+    escenas.push({ id: uid(), beat_id: '', titulo: f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').slice(0, 60), descripcion: 'Imagen subida para animar como hook visual.', prompt_imagen: '', prompt_video: PROMPT_ZOOM, personajes: [], refs: [], emocion: '', dur: 5, transicion: false, modelo: 'google/gemini-omni-flash-1-2', frame: { estado: 'listo', assetId: up.id, inicio: Date.now(), subido: false }, clip: null, aprobadoFrame: true, aprobadoClip: false });
+  }
+  const id = uid();
+  const p = {
+    id, nombre: 'Hooks visuales · ' + new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }), marca: S.marcaActiva !== '*' ? S.marcaActiva : 'feelink', idea: 'Imágenes sueltas animadas como hook visual.', formato: 'hibrido', estructura: 'libre', modo: 'completo', nHooks: 1,
+    duracion: escenas.length * 5, avatar: '', notas: '', conceptos: [], concepto: null, guion: { beats: [], vo: '' }, refs: [], personajes: [], escenas,
+    voz: { texto: '', voice: 'cjVigY5qzO86Huf0OWal', speed: 1 }, entrega: { orden: [], audio: 'quitar' }, creado: Date.now(), actualizado: Date.now(), rapido: true,
+  };
+  S.proyectos.set(id, p); S.actual = id; S.tab = 'anim'; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; render();
+  if (S.db) await S.db.doc('proyectos/' + id).set(p);
+  toast(`${escenas.length} imagen${escenas.length > 1 ? 'es' : ''} lista${escenas.length > 1 ? 's' : ''}. Revisa el prompt y dale "Animar".`, 6000);
+}
+
+// ================= Cerebro de marca =================
+const CEREBRO_CAMPOS = [
+  ['resumen', 'Marca y producto', 'Qué es, cómo funciona, diferenciadores, precio, pruebas que tienes (reseñas, garantía, números).', 6, 3500],
+  ['oferta', 'Oferta vigente y CTA', 'La oferta exacta y cómo se dice el CTA.', 2, 700],
+  ['avatares', 'Avatares', 'Cada avatar: quién es, su momento de vida, su dolor, qué lo detiene, qué lo mueve, cómo habla.', 8, 4500],
+  ['voz', 'Voz del cliente (frases textuales)', 'Comentarios, reseñas, encuestas y DMs tal como los escribieron. Sin corregir.', 8, 4500],
+  ['objeciones', 'Objeciones y cómo se responden', 'La objeción con las palabras del cliente y la respuesta que funciona.', 5, 2200],
+  ['ganadores', 'Ganadores y por qué ganaron', 'Por anuncio: hook, formato, ángulo, avatar, métricas (hook rate, CTR, CPA, ROAS) y por qué creemos que funcionó.', 10, 7000],
+  ['cansados', 'Lo que ya no funciona', 'Ángulos, hooks o formatos cansados o que perdieron, y por qué.', 5, 2200],
+  ['reglas', 'Reglas de marca', 'Tono, qué se puede prometer, qué siempre es toma real, cómo se nombra el producto.', 6, 2200],
+  ['prohibido', 'Prohibido', 'Claims, palabras, imágenes o temas que nunca van.', 4, 1200],
+  ['notas', 'Prioridades del estratega', 'Qué quieres que se pruebe este mes, hipótesis abiertas, avatares a atacar.', 4, 1500],
+];
+function listaMarcas() {
+  const ids = new Set([...Object.keys(MARCAS).filter(k => k !== 'otra'), ...S.marcas.keys()]);
+  return [...ids].map(marcaDe).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+function marcaDe(key) {
+  const base = MARCAS[key] || { nombre: key === 'otra' ? 'Otra marca' : key, ficha: '', reglas: '' };
+  const d = S.marcas.get(key) || {};
+  const m = { id: key, nombre: d.nombre || base.nombre, anterior: d.anterior || null, actualizado: d.actualizado || 0 };
+  for (const [k] of CEREBRO_CAMPOS) m[k] = d[k] != null ? d[k] : k === 'resumen' ? base.ficha || '' : k === 'reglas' ? base.reglas || '' : '';
+  return m;
+}
+function completitud(m) { return CEREBRO_CAMPOS.filter(([k]) => String(m[k] || '').trim().length > 40).length; }
+function docsDe(key) { return [...S.docs.values()].filter(d => d.marca === key).sort((a, b) => (b.fecha || 0) - (a.fecha || 0)); }
+function contextoMarca(key) {
+  const m = marcaDe(key);
+  const partes = CEREBRO_CAMPOS.map(([k, label, , , max]) => { const t = String(m[k] || '').trim(); if (!t) return null; return `## ${label.toUpperCase()}\n${t.length > max ? t.slice(0, max) + ' […]' : t}`; }).filter(Boolean);
+  return partes.length ? `CEREBRO DE MARCA · ${m.nombre} (es la fuente de verdad: úsalo, cítalo y no lo contradigas)\n${partes.join('\n\n')}` : `MARCA: ${m.nombre} (sin cerebro cargado todavía: trabaja con criterio general y dilo)`;
+}
+function guardarMarca(key, fn) {
+  const cur = Object.assign({}, S.marcas.get(key) || {});
+  if (!cur.nombre) cur.nombre = marcaDe(key).nombre;
+  for (const [k] of CEREBRO_CAMPOS) if (cur[k] == null) cur[k] = marcaDe(key)[k];
+  fn(cur); cur.id = key; cur.actualizado = Date.now();
+  S.marcas.set(key, cur); render();
+  if (!S.db) return Promise.resolve();
+  return S.db.doc('marcas/' + key).set(cur).catch(e => toast('No se guardó el cerebro: ' + (e.message || e.code)));
+}
+function slug(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'marca'; }
+function setMarcaActiva(k) { S.marcaActiva = k; try { localStorage.setItem('estudio.marca', k); } catch {} }
+
+// ---- Documentos del histórico ----
+const cargados = {};
+function cargarScript(src) {
+  if (!cargados[src]) cargados[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar el lector de este tipo de archivo.')); document.head.append(s); });
+  return cargados[src];
+}
+async function textoDeArchivo(f) {
+  const n = f.name.toLowerCase();
+  if (/\.(txt|md|markdown|csv|tsv|json|html?)$/.test(n) || /^text\//.test(f.type)) return await f.text();
+  if (n.endsWith('.docx')) {
+    await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');
+    const r = await window.mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() }); return r.value;
+  }
+  if (n.endsWith('.pdf')) {
+    await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false }).promise;
+    const out = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, 200); i++) { const pg = await pdf.getPage(i); const c = await pg.getTextContent(); out.push(c.items.map(it => it.str).join(' ')); }
+    return out.join('\n\n');
+  }
+  throw new Error(`"${f.name}": usa .txt, .md, .csv, .docx o .pdf (o pega el texto).`);
+}
+async function agregarDoc(key, nombre, texto) {
+  texto = String(texto || '').trim(); if (!texto) throw new Error('El documento está vacío.');
+  const MAX = 250000; const corto = texto.length > MAX;
+  const d = { id: uid(), marca: key, nombre, texto: corto ? texto.slice(0, MAX) : texto, chars: Math.min(texto.length, MAX), recortado: corto, fecha: Date.now() };
+  S.docs.set(d.id, d); render();
+  if (S.db) await S.db.doc('marcas_docs/' + d.id).set(d);
+  return d;
+}
+async function quitarDoc(id) { S.docs.delete(id); render(); if (S.db) try { await S.db.doc('marcas_docs/' + id).delete(); } catch (e) { toast('No se pudo quitar: ' + (e.message || e.code)); } }
+
+// ---- Agente que destila el cerebro desde los documentos ----
+async function agDestilar(key) {
+  const m = marcaDe(key); const docs = docsDe(key);
+  if (!docs.length) throw new Error('Sube primero al menos un documento del histórico.');
+  let presupuesto = 140000; const textos = [];
+  for (const d of docs) { if (presupuesto <= 2000) break; const t = d.texto.slice(0, presupuesto); textos.push(`### DOCUMENTO: ${d.nombre}${t.length < d.texto.length ? ' (recortado)' : ''}\n${t}`); presupuesto -= t.length; }
+  const actual = Object.fromEntries(CEREBRO_CAMPOS.map(([k]) => [k, m[k] || '']));
+  const prompt = `ROL: Eres el creative strategist senior de EcomGenius (marcas DTC en México que venden con anuncios de Meta y TikTok). Tu trabajo ahora es mantener el CEREBRO DE MARCA de ${m.nombre}: la memoria que leen todos los agentes que idean, escriben y dirigen anuncios.\n\nReglas:\n- Integra lo nuevo de los documentos con lo que ya hay. No borres información vigente; si algo nuevo la contradice, gana lo más reciente y anótalo.\n- Escribe en español, denso y concreto: números, nombres de anuncios, métricas, fechas. Nada de relleno ni frases genéricas de marketing.\n- "voz": copia frases TEXTUALES de clientes entre comillas, tal como las escribieron (máx. ~60, las más reveladoras, agrupadas por tema).\n- "ganadores": una entrada por anuncio con hook, formato, ángulo, avatar, métricas y POR QUÉ funcionó. Si no hay métricas, dilo.\n- "cansados": lo que perdió o se fatigó y por qué.\n- No inventes datos. Si un campo no tiene evidencia, déjalo como está.\n- Respeta el largo: cada campo de 300 a 4000 caracteres según la evidencia.\n\nCEREBRO ACTUAL:\n${JSON.stringify(actual)}\n\nDOCUMENTOS DEL HISTÓRICO:\n${textos.join('\n\n')}\n\nResponde SOLO JSON con estas llaves (strings): {${CEREBRO_CAMPOS.map(([k]) => `"${k}":""`).join(',')},"resumen_cambios":"qué agregaste o cambiaste, en 2-4 frases"}`;
+  const r = await agente('destilar-' + key, prompt);
+  await guardarMarca(key, x => { x.anterior = Object.fromEntries(CEREBRO_CAMPOS.map(([k]) => [k, x[k] || ''])); x.anteriorFecha = Date.now(); for (const [k] of CEREBRO_CAMPOS) if (typeof r[k] === 'string' && r[k].trim()) x[k] = r[k].trim(); x.ultimoCambio = r.resumen_cambios || ''; });
+  toast('Cerebro actualizado. ' + (r.resumen_cambios || ''), 8000);
+}
+
+// ---- Vista del cerebro ----
+function vistaCerebro(key) {
+  const m = marcaDe(key); const docs = docsDe(key); const n = completitud(m);
+  const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  out.append(el('div', { class: 'row' },
+    el('div', { style: 'flex:1;min-width:220px' }, el('input', { class: 'titulo-in', id: 'cer-nombre', 'aria-label': 'Nombre de la marca', value: m.nombre, onchange: ev => guardarMarca(key, x => { x.nombre = ev.target.value.trim() || x.nombre; }) })),
+    el('span', { class: 'pill' + (n >= 7 ? '' : ' warnp') }, `Cerebro ${n}/${CEREBRO_CAMPOS.length}`),
+    el('button', { class: 'btn', onclick: () => { S.showCerebro = null; render(); } }, '← Volver a los anuncios')));
+  out.append(el('p', { class: 'note' }, `Todo lo que está aquí lo leen el estratega, el creativo, el guionista, el director y el revisor antes de trabajar en cualquier anuncio de ${m.nombre}. Entre más concreto (frases reales, métricas, por qué ganó), mejores anuncios.`));
+  // Documentos
+  const fi = el('input', { type: 'file', id: 'cer-files', multiple: true, accept: '.txt,.md,.markdown,.csv,.tsv,.json,.docx,.pdf,text/plain' });
+  fi.addEventListener('change', accion('docs-' + key, async () => {
+    let ok = 0;
+    for (const f of fi.files) { try { await agregarDoc(key, f.name, await textoDeArchivo(f)); ok++; } catch (e) { toast(errMsg(e), 7000); } }
+    fi.value = ''; if (ok) toast(`${ok} documento${ok > 1 ? 's' : ''} agregado${ok > 1 ? 's' : ''}. Ahora dale "Actualizar el cerebro".`, 6000);
+  }));
+  const pegado = el('textarea', { id: 'cer-pegar', rows: 4, placeholder: 'O pega aquí texto: un resumen de un chat, métricas de Meta, comentarios, una bitácora…' });
+  const nombrePegado = el('input', { id: 'cer-pegar-n', placeholder: 'Nombre del documento (ej. "Ganadores noviembre")' });
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Histórico de la marca'), fi),
+    el('p', { class: 'note' }, 'Sube documentos (.docx, .pdf, .md, .txt, .csv): biblioteca de ganadores, voz del cliente, encuestas, avatares, bitácoras, reportes de Meta. Después dale "Actualizar el cerebro" y el agente los resume en los campos de abajo.'),
+    el('div', { class: 'grid2' }, nombrePegado, el('div')),
+    pegado,
+    el('div', { class: 'row' },
+      btn('Agregar como documento', 'pegar-' + key, async () => { await agregarDoc(key, nombrePegado.value.trim() || 'Texto pegado ' + new Date().toLocaleDateString('es-MX'), pegado.value); pegado.value = ''; nombrePegado.value = ''; toast('Documento agregado'); }, 'btn'),
+      btn(`Actualizar el cerebro con ${docs.length} documento${docs.length === 1 ? '' : 's'}`, 'destilar-' + key, () => agDestilar(key), 'btn agent'),
+      m.anterior ? el('button', { class: 'btn ghost', onclick: () => guardarMarca(key, x => { const a = x.anterior; for (const [k] of CEREBRO_CAMPOS) if (a && a[k] != null) x[k] = a[k]; x.anterior = null; }).then(() => toast('Regresé el cerebro a como estaba antes de la última actualización')) }, 'Deshacer última actualización') : null),
+    m.anterior && S.marcas.get(key) && S.marcas.get(key).ultimoCambio ? el('p', { class: 'note' }, 'Última actualización: ' + S.marcas.get(key).ultimoCambio) : null,
+    docs.length ? el('div', { class: 'order' }, docs.map(d => el('div', { class: 'orow' },
+      el('div', { class: 't' }, el('b', null, d.nombre), ' ', el('span', { class: 'mono muted' }, `${d.chars >= 1000 ? Math.round(d.chars / 1000) + 'k' : d.chars} caracteres${d.recortado ? ' (recortado)' : ''} · ${new Date(d.fecha).toLocaleDateString('es-MX')}`)),
+      el('button', { class: 'btn sm ghost danger', onclick: () => quitarDoc(d.id) }, 'Quitar')))) : el('p', { class: 'muted' }, 'Todavía no hay documentos.')));
+  // Campos
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:14px' },
+    el('h3', null, 'Cerebro'),
+    ...CEREBRO_CAMPOS.map(([k, label, ayuda, rows]) => el('label', null,
+      el('span', null, label, ' ', el('span', { class: 'mono muted', style: 'font-weight:400' }, `${String(m[k] || '').length} car.`)),
+      el('span', { class: 'note', style: 'font-weight:400' }, ayuda),
+      el('textarea', { id: 'cer-' + k, rows, value: m[k] || '', onchange: ev => guardarMarca(key, x => { x[k] = ev.target.value; }) })))));
+  return out;
+}
+
+// ---- Selector de marca en la barra lateral ----
+function renderMarcaBox() {
+  const host = $('#marcaBox'); if (!host) return; host.replaceChildren();
+  const marcas = listaMarcas();
+  const s = el('select', { id: 'marcaActiva', 'aria-label': 'Marca activa', onchange: ev => {
+    if (ev.target.value === '__nueva') { S.nuevaMarca = true; render(); return; }
+    setMarcaActiva(ev.target.value); S.nuevaMarca = false;
+    const p = proyecto(); if (p && ev.target.value !== '*' && p.marca !== ev.target.value) S.actual = null;
+    if (S.showCerebro && ev.target.value !== '*') S.showCerebro = ev.target.value;
+    render();
+  } }, marcas.map(m => el('option', { value: m.id }, m.nombre)), el('option', { value: '*' }, 'Todas las marcas'), el('option', { value: '__nueva' }, '+ Nueva marca…'));
+  s.value = S.nuevaMarca ? '__nueva' : S.marcaActiva;
+  host.append(el('label', { class: 'mlabel' }, 'Marca', s));
+  if (S.nuevaMarca) {
+    const inp = el('input', { id: 'nuevaMarca', placeholder: 'Nombre de la marca' });
+    host.append(el('div', { class: 'row', style: 'gap:6px' }, inp, el('button', { class: 'btn sm pri', onclick: async () => {
+      const nombre = inp.value.trim(); if (!nombre) return;
+      let key = slug(nombre); if (MARCAS[key] || S.marcas.has(key)) key += '-' + uid().slice(0, 3);
+      S.nuevaMarca = false; setMarcaActiva(key); S.showCerebro = key;
+      await guardarMarca(key, x => { x.nombre = nombre; for (const [k] of CEREBRO_CAMPOS) x[k] = x[k] || ''; });
+    } }, 'Crear'), el('button', { class: 'btn sm ghost', onclick: () => { S.nuevaMarca = false; render(); } }, '×')));
+  }
+  if (S.marcaActiva !== '*') {
+    const m = marcaDe(S.marcaActiva); const n = completitud(m);
+    host.append(el('button', { class: 'btn' + (S.showCerebro === S.marcaActiva ? ' pri' : ''), onclick: () => { S.showCerebro = S.showCerebro === S.marcaActiva ? null : S.marcaActiva; S.showAjustes = false; S.showImportar = false; render(); } },
+      `Cerebro de ${m.nombre} · ${n}/${CEREBRO_CAMPOS.length}`));
+  }
+  host.append(el('button', { class: 'btn ghost', onclick: () => { S.showImportar = !S.showImportar; S.showCerebro = null; S.showAjustes = false; render(); } }, 'Importar desde un chat'));
+  const fiImg = el('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none', id: 'animarImgs' });
+  fiImg.addEventListener('change', accion('animar-imgs', async () => { const f = fiImg.files; await animarImagenes(f); fiImg.value = ''; }));
+  host.append(fiImg, el('button', { class: 'btn ghost', disabled: ocupado('animar-imgs') || undefined, onclick: () => fiImg.click() }, ocupado('animar-imgs') ? 'Subiendo imágenes…' : 'Animar imágenes (hook visual)'));
+}
+
+// ---- Agente estratega ----
+async function agEstratega(p) {
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Estratega. Eres un creative strategist senior de performance (Meta/TikTok, DTC México). Antes de idear, decides QUÉ vale la pena probar y POR QUÉ, con evidencia del cerebro de marca.\nPropón 5 oportunidades distintas entre sí. Mezcla: iterar un ganador (mismo ángulo, hook o formato nuevo), un ángulo nuevo con evidencia en la voz del cliente, un avatar poco atacado, y un formato/estructura que la marca no ha explotado. Nada que esté en "lo que ya no funciona" salvo que digas qué cambia.\nCada oportunidad debe citar su evidencia concreta (nombre del ganador, frase textual de cliente, dato del avatar). Hipótesis medible: qué métrica debería mover (hook rate, CTR, CPA) y contra qué la comparas.\n\n${contexto(p)}\n\nOBJETIVO DE ESTA TANDA: ${p.objetivo || '(no dado: elige lo de mayor impacto según el cerebro)'}\n\nResponde SOLO JSON: {"oportunidades":[{"titulo":"","tipo":"iterar ganador|ángulo nuevo|avatar nuevo|formato nuevo","evidencia":"","hipotesis":"","avatar":"","dolor":"","idea":"la idea como se la dirías al equipo, 2-3 frases","hook_texto":"","formato":"${Object.keys(FORMATOS).join('|')}","estructura":"${Object.keys(ESTRUCTURAS).join('|')}","riesgo":""}]}`;
+  const r = await agente('estratega', prompt);
+  await mutar(p.id, x => { x.oportunidades = (r && r.oportunidades || []).slice(0, 6).map(o => Object.assign({ id: uid() }, o)); });
+}
+function usarOportunidad(p, o) {
+  return mutar(p.id, x => {
+    x.idea = o.idea || o.titulo; x.avatar = [o.avatar, o.dolor ? 'Dolor: ' + o.dolor : ''].filter(Boolean).join(' · ');
+    x.notas = [o.hipotesis ? 'Hipótesis: ' + o.hipotesis : '', o.evidencia ? 'Evidencia: ' + o.evidencia : '', o.hook_texto ? 'Hook sugerido: ' + o.hook_texto : ''].filter(Boolean).join('\n');
+    if (FORMATOS[o.formato]) x.formato = o.formato; if (ESTRUCTURAS[o.estructura]) x.estructura = o.estructura;
+    if (!x.nombre || /^Anuncio nuevo/.test(x.nombre)) x.nombre = o.titulo;
+    x.oportunidadElegida = o.id;
+  }).then(() => toast('Listo: idea, avatar, formato y estructura cargados. Ahora dale al agente creativo o usa la idea tal cual.', 6000));
+}
+function cardEstratega(p) {
+  const m = marcaDe(p.marca); const n = completitud(m);
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px;border-left:4px solid var(--tally)' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Estratega · ¿qué vale la pena probar?'),
+      el('button', { class: 'btn sm ghost', onclick: () => { setMarcaActiva(p.marca); S.showCerebro = p.marca; render(); } }, `Cerebro de ${m.nombre} · ${n}/${CEREBRO_CAMPOS.length}`)),
+    n < 4 ? el('p', { class: 'note', style: 'color:var(--warn)' }, `El cerebro de ${m.nombre} está casi vacío: el estratega va a proponer con criterio general. Sube el histórico de la marca para que proponga con evidencia.`) : null,
+    campo(p, 'objetivo', 'Objetivo de esta tanda (opcional)', 'textarea', { rows: 2, placeholder: 'Ej. "Bajar CPA en mujeres 25-34", "Iterar el ganador de la mamá que grita", "Abrir un ángulo para regalo de Navidad"' }),
+    el('div', { class: 'row' }, btn(p.oportunidades && p.oportunidades.length ? 'Proponer otras' : 'Agente estratega: proponer oportunidades', 'estratega', () => agEstratega(p), 'btn agent')),
+    p.oportunidades && p.oportunidades.length ? el('div', { class: 'concepts' }, p.oportunidades.map(o => el('div', { class: 'card concept' + (p.oportunidadElegida === o.id ? ' on' : '') },
+      el('span', { class: 'pill', style: 'align-self:flex-start' }, o.tipo || 'oportunidad'),
+      el('h3', null, o.titulo),
+      el('dl', { class: 'kv' }, el('dt', null, 'Evidencia'), el('dd', null, o.evidencia), el('dt', null, 'Hipótesis'), el('dd', null, o.hipotesis), el('dt', null, 'Avatar'), el('dd', null, o.avatar), el('dt', null, 'Hook'), el('dd', null, el('b', null, o.hook_texto)),
+        el('dt', null, 'Formato'), el('dd', null, (FORMATOS[o.formato] || {}).nombre || o.formato), el('dt', null, 'Riesgo'), el('dd', null, o.riesgo)),
+      el('button', { class: 'btn pri sm', onclick: () => usarOportunidad(p, o) }, p.oportunidadElegida === o.id ? 'En uso' : 'Usar esta')))) : null);
+}
+
+// ---- Registro de resultados (vuelve al cerebro) ----
+function cardResultado(p) {
+  const r = p.resultado || {};
+  const sv = el('select', { id: 'res-v' }, el('option', { value: 'ganador' }, 'Ganador'), el('option', { value: 'neutral' }, 'Se mantuvo / neutral'), el('option', { value: 'perdedor' }, 'Perdedor'));
+  sv.value = r.veredicto || 'ganador';
+  const met = el('input', { id: 'res-m', value: r.metricas || '', placeholder: 'Hook rate 38% · CTR 2.1% · CPA $180 · ROAS 2.4 · gasto $3,000' });
+  const pq = el('textarea', { id: 'res-p', rows: 3, value: r.porque || '', placeholder: '¿Por qué crees que pasó? (el hook, el avatar, la oferta, la toma…)' });
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Registrar resultado en Meta'), el('button', { class: 'btn sm ghost', onclick: () => { S.resultadoForm = null; render(); } }, 'Cerrar')),
+    el('p', { class: 'note' }, `Se guarda en este anuncio y en el cerebro de ${marcaDe(p.marca).nombre}: los ganadores van a "Ganadores y por qué ganaron" y los perdedores a "Lo que ya no funciona". Así el estratega aprende de cada tanda.`),
+    el('div', { class: 'grid2' }, el('label', null, 'Resultado', sv), el('label', null, 'Métricas', met)), pq,
+    el('div', { class: 'row' }, btn('Guardar en el cerebro', 'resultado', async () => {
+      const v = sv.value; const c = p.concepto || {};
+      const linea = `- [${new Date().toLocaleDateString('es-MX')}] ${p.nombre} (${v.toUpperCase()}) · Hook: "${c.hook_texto || ''}" · Formato: ${(FORMATOS[p.formato] || {}).nombre || p.formato} · Estructura: ${(ESTRUCTURAS[p.estructura] || {}).nombre || p.estructura} · Avatar: ${c.avatar || p.avatar || '-'} · Métricas: ${met.value || 'sin dato'} · Por qué: ${pq.value || 'sin dato'}`;
+      await mutar(p.id, x => { x.resultado = { veredicto: v, metricas: met.value, porque: pq.value, fecha: Date.now() }; });
+      if (v !== 'neutral') await guardarMarca(p.marca, x => { const k = v === 'ganador' ? 'ganadores' : 'cansados'; x[k] = (String(x[k] || '').trim() + '\n' + linea).trim(); });
+      S.resultadoForm = null; toast(v === 'neutral' ? 'Guardado en el anuncio' : 'Guardado en el cerebro de la marca');
+    }, 'btn pri')));
+}
+
+// ---- Importar desde un chat ----
+function extraerJSON(t) {
+  t = String(t || '').trim().replace(/^```(?:json)?/i, '').replace(/```\s*$/, '');
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('No encontré un bloque JSON. Pega el bloque completo que te dio el chat (empieza con { y termina con }).');
+  try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { throw new Error('El JSON está incompleto o roto: ' + e.message + '. Pídele al chat que lo repita completo.'); }
+}
+function normalizarAnuncio(a, marcaDefecto) {
+  const id = uid();
+  const marca = a.marca && (MARCAS[a.marca] || S.marcas.has(a.marca)) ? a.marca : (listaMarcas().find(m => m.nombre.toLowerCase() === String(a.marca || '').toLowerCase()) || {}).id || marcaDefecto;
+  const beats = ((a.guion && a.guion.beats) || a.beats || []).map(b => ({ id: uid(), grupo: b.grupo || '', t0: Number(b.t0) || 0, t1: Number(b.t1) || 0, momento: b.momento || '', escena: b.escena || '', vo: b.vo || '', texto: b.texto || '', tipo: b.tipo === 'real' ? 'real' : 'ia' }));
+  const personajes = (a.personajes || []).map((x, i) => ({ id: x.id || 'p' + (i + 1), nombre: x.nombre || 'Personaje ' + (i + 1), descripcion: x.descripcion || '', prompt_hoja: x.prompt_hoja || '', refs: [], hoja: null }));
+  const beatsIA = beats.filter(b => b.tipo !== 'real');
+  const escenas = (a.escenas || []).map((e, i) => {
+    let b = null;
+    if (Number.isInteger(e.beat) && beats[e.beat - 1]) b = beats[e.beat - 1];
+    else if (e.momento) b = beats.find(x => x.momento && x.momento.toLowerCase() === String(e.momento).toLowerCase());
+    if (!b) b = beatsIA[i] || null;
+    return { id: uid(), beat_id: b ? b.id : '', titulo: e.titulo || 'Escena ' + (i + 1), descripcion: e.descripcion || '', prompt_imagen: e.prompt_imagen || '', prompt_video: e.prompt_video || '', personajes: (e.personajes || []).filter(pid => personajes.some(x => x.id === pid)), refs: [], emocion: e.emocion || '', dur: Math.max(3, Math.min(15, Math.round(Number(e.dur) || (b ? b.t1 - b.t0 : 5) || 5))), transicion: !!e.transicion, modelo: MODELOS_VID[e.modelo] ? e.modelo : '', frame: null, clip: null, aprobadoFrame: false, aprobadoClip: false, _refsN: e.igualar_con || e.refsEscenas || [] };
+  });
+  escenas.forEach(e => { e.refsEscenas = (e._refsN || []).map(n => escenas[Number(n) - 1]).filter(Boolean).map(x => x.id); delete e._refsN; });
+  const c = a.concepto || {};
+  const dur = beats.reduce((s, b) => Math.max(s, b.t1), 0) || Number(a.duracion) || 30;
+  return {
+    id, nombre: a.nombre || c.titulo || 'Anuncio importado', marca, idea: a.idea || c.historia || '', formato: FORMATOS[a.formato] ? a.formato : 'hibrido', estructura: ESTRUCTURAS[a.estructura] ? a.estructura : 'libre', modo: 'completo', nHooks: 1,
+    duracion: dur, avatar: a.avatar || c.avatar || '', notas: a.notas || '', objetivo: a.objetivo || '', conceptos: [],
+    concepto: Object.keys(c).length || a.hook_texto ? Object.assign({ id: uid(), titulo: c.titulo || a.nombre || '', angulo: c.angulo || '', avatar: c.avatar || a.avatar || '', dolor: c.dolor || '', hook_texto: c.hook_texto || a.hook_texto || '', hook_visual: c.hook_visual || '', historia: c.historia || a.idea || '', por_que: c.por_que || '' }) : null,
+    guion: { beats, vo: beats.map(b => b.vo).filter(Boolean).join(' ') }, refs: [], personajes, escenas,
+    voz: { texto: '', voice: 'cjVigY5qzO86Huf0OWal', speed: 1 }, entrega: { orden: [], audio: 'mantener' }, creado: Date.now(), actualizado: Date.now(), importado: true,
+  };
+}
+async function importarDesdeChat(texto) {
+  const j = extraerJSON(texto);
+  const marcaDef = S.marcaActiva !== '*' ? S.marcaActiva : 'feelink';
+  if (j.tipo === 'cerebro' || j.cerebro) {
+    const key = j.marca && (MARCAS[j.marca] || S.marcas.has(j.marca)) ? j.marca : marcaDef;
+    const campos = j.campos || j.cerebro || {}; const reemplazar = j.modo === 'reemplazar';
+    await guardarMarca(key, x => { x.anterior = Object.fromEntries(CEREBRO_CAMPOS.map(([k]) => [k, x[k] || ''])); for (const [k] of CEREBRO_CAMPOS) if (typeof campos[k] === 'string' && campos[k].trim()) x[k] = reemplazar ? campos[k].trim() : (String(x[k] || '').trim() + '\n\n' + campos[k].trim()).trim(); });
+    setMarcaActiva(key); S.showImportar = false; S.showCerebro = key; render();
+    toast(`Cerebro de ${marcaDe(key).nombre} actualizado desde el chat (${reemplazar ? 'reemplazando' : 'agregando'}).`, 6000); return;
+  }
+  const lista = Array.isArray(j.anuncios) ? j.anuncios : [j];
+  const nuevos = lista.map(a => normalizarAnuncio(a, marcaDef));
+  for (const p of nuevos) { S.proyectos.set(p.id, p); if (S.db) await S.db.doc('proyectos/' + p.id).set(p); }
+  setMarcaActiva(nuevos[0].marca); S.actual = nuevos[0].id; S.tab = nuevos[0].escenas.length ? 'story' : nuevos[0].guion.beats.length ? 'guion' : 'idea'; S.showImportar = false; render();
+  toast(`${nuevos.length} anuncio${nuevos.length > 1 ? 's' : ''} importado${nuevos.length > 1 ? 's' : ''}.`);
+}
+function vistaImportar() {
+  const ta = el('textarea', { id: 'imp-texto', rows: 14, class: 'code', placeholder: 'Pega aquí el bloque JSON que te dio el chat ("pásalo al estudio").' });
+  return el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
+    el('div', { class: 'row' }, el('h1', { style: 'flex:1' }, 'Importar desde un chat'), el('button', { class: 'btn', onclick: () => { S.showImportar = false; render(); } }, '← Volver')),
+    el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+      el('p', { class: 'note' }, 'Trabaja la estrategia en un chat de Claude y, cuando esté lista, pídele: "pásalo al estudio". Te va a dar un bloque JSON. Pégalo aquí completo. Sirve para dos cosas: anuncios ya escritos (guion, personajes, storyboard y prompts) que entran listos para generar, o actualizaciones del cerebro de una marca.'),
+      ta,
+      el('div', { class: 'row' }, btn('Importar', 'importar', () => importarDesdeChat(ta.value), 'btn pri'))));
+}
+
+// ================= Agentes (Claude dentro del estudio) =================
+function contexto(p) {
+  const f = FORMATOS[p.formato] || FORMATOS.hibrido; const e = ESTRUCTURAS[p.estructura] || ESTRUCTURAS.libre;
+  const extra = [p.marcaFicha, p.marcaReglas].filter(Boolean).join('\n');
+  return `${contextoMarca(p.marca)}${extra ? `\n\nCONTEXTO EXTRA SOLO PARA ESTE ANUNCIO:\n${extra}` : ''}\n\nFORMATO VISUAL: ${f.nombre} — ${f.uso}\nBLOQUE DE ESTILO (inglés): ${f.estilo}\nESTRUCTURA: ${e.nombre}${e.beats.length ? '\n- ' + e.beats.join('\n- ') : ''}\nMODO: ${p.modo === 'hooks' ? `solo hooks (${p.nHooks} variantes de 3-6 s cada una, que después se pegan a un cuerpo ya grabado)` : 'historia completa'}\nDURACIÓN OBJETIVO: ${p.duracion} s\nAVATAR: ${p.avatar || '-'}\nNOTAS / HIPÓTESIS: ${p.notas || '-'}${p.objetivo ? `\nOBJETIVO DE LA TANDA: ${p.objetivo}` : ''}`;
+}
+async function agente(nombre, prompt, opts = {}) {
+  if (!S.sample) throw { code: 'not_granted', message: 'Agentes no disponibles en esta vista.' };
+  S.busy.add(nombre); render();
+  try { return await S.sample.json(prompt, Object.assign({ modelTier: 'complex' }, opts)); }
+  finally { S.busy.delete(nombre); render(); }
+}
+const REGLAS_ADS = `Eres parte del equipo creativo interno de EcomGenius. Todo es 100% para anuncios de Meta/TikTok en formato vertical 9:16. Reglas: el hook se entiende sin sonido en 0-3 s; cada 2-4 s pasa algo nuevo; el CTA es visible y fuerte; nada de promesas que la marca no puede cumplir; español mexicano coloquial en todo lo que se dice o se lee; números en vez de adjetivos.`;
+
+async function agCreativo(p) {
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Creativo (creative strategist + guionista de hooks). Convierte la idea en 3 conceptos de anuncio distintos entre sí (ángulo, avatar o dolor diferente), aterrizados al formato y la estructura. Cada concepto se ancla en algo concreto del cerebro de marca (un ganador que itera, una frase textual de cliente, un avatar) y lo dice en "por_que". Usa el lenguaje real del cliente en el hook. Nada de lo que está en "lo que ya no funciona". Storytelling: un personaje con un deseo, un obstáculo visible en 0-3 s y un giro que paga; nada genérico.\n\n${contexto(p)}\n\nIDEA DE EDUARDO:\n${p.idea || '(sin idea; propón tú desde los dolores de la ficha)'}\n\nResponde SOLO JSON: {"conceptos":[{"titulo":"","angulo":"","avatar":"","dolor":"","hook_texto":"texto en pantalla 0-3 s","hook_visual":"qué se ve en 0-3 s","historia":"2-3 frases de cómo avanza","por_que":"por qué detendría el scroll y vendería"}]}`;
+  const r = await agente('creativo', prompt);
+  const cs = (r && r.conceptos || []).slice(0, 3).map(c => Object.assign({ id: uid() }, c));
+  await mutar(p.id, x => { x.conceptos = cs; });
+}
+async function agGuionista(p) {
+  const c = p.concepto;
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Guionista. Escribe el guion por beats con tiempos exactos. Primero el reloj: suma de beats = duración objetivo (en modo hooks, cada hook es su propio bloque de 3-6 s y lleva "grupo":"Hook 1", "Hook 2"...). La voz en off va a ≤2.6 palabras por segundo. Marca "tipo":"real" en los beats que deben ser toma real grabada (producto en uso, demostración, piel con el producto) y "ia" en los que genera la IA. Si un personaje habla en escena, pon su diálogo en "vo" con el prefijo "NOMBRE:".\n\n${contexto(p)}\n\nCONCEPTO ELEGIDO:\n${JSON.stringify(c)}\n\nResponde SOLO JSON: {"beats":[{"grupo":"","t0":0,"t1":3,"momento":"","escena":"qué se ve, en español","vo":"lo que se dice","texto":"texto en pantalla","tipo":"ia|real"}],"vo_completa":""}`;
+  const r = await agente('guionista', prompt);
+  const beats = (r && r.beats || []).map(b => Object.assign({ id: uid() }, b));
+  await mutar(p.id, x => { x.guion = { beats, vo: (r && r.vo_completa) || beats.map(b => b.vo).filter(Boolean).join(' ') }; x.voz.texto = x.guion.vo; });
+}
+async function agDirector(p) {
+  const beatsIA = p.guion.beats.filter(b => b.tipo !== 'real');
+  const refs = (p.refs || []).map(r => `${r.id}: ${r.tipo} — ${r.nota || ''}`).join('\n') || '(ninguna)';
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Director de arte. Convierte los beats de IA en un storyboard: un cuadro inicial por escena, listo para generar con un modelo de imagen y luego animar.\nReglas de imagen:\n- Prompts en INGLÉS, 60-120 palabras, cada uno abre con el bloque de estilo del formato.\n- Números, no adjetivos: lente en mm, encuadre, altura de cámara, temperatura de luz en K, hora del día, hex de colores clave.\n- Personajes: define cada uno una vez (edad, complexión, rasgos de cara, peinado, ropa exacta, personalidad, cómo se para). Su "prompt_hoja" pide una hoja de personaje de 3 vistas en una sola imagen (close-up frontal de la cara, 3/4 cuerpo completo, perfil), fondo neutro, misma ropa, para bloquear la cara.\n- Cada escena dice qué personajes salen (ids), su emoción e intención en ese momento, y la acción congelada en el instante inicial del clip.\n- El sujeto principal ocupa al menos 1/3 del ancho del cuadro. Sin texto, letreros legibles ni logos en la imagen.\n- Encadena: el cuadro de cada escena debe poder animarse hacia el siguiente.\n- Respeta las reglas de marca (lo que debe ser toma real no se genera).\nReferencias subidas por Eduardo (puedes asignarlas a escenas o personajes por id):\n${refs}\n\n${contexto(p)}\n\nBEATS DE IA:\n${JSON.stringify(beatsIA.map(b => ({ id: b.id, t0: b.t0, t1: b.t1, momento: b.momento, escena: b.escena, vo: b.vo })))}\n\nResponde SOLO JSON: {"personajes":[{"id":"p1","nombre":"","descripcion":"en español","prompt_hoja":"inglés","refs":[]}],"escenas":[{"beat_id":"","titulo":"3-5 palabras","descripcion":"en español","prompt_imagen":"inglés","personajes":["p1"],"refs":[],"emocion":""}]}`;
+  const r = await agente('director', prompt);
+  await mutar(p.id, x => {
+    x.personajes = (r.personajes || []).map(pp => Object.assign({ hoja: null }, pp));
+    x.escenas = (r.escenas || []).map(e => {
+      const b = x.guion.beats.find(bb => bb.id === e.beat_id) || {};
+      return Object.assign({ id: uid(), frame: null, clip: null, aprobadoFrame: false, aprobadoClip: false, prompt_video: '', dur: Math.max(3, Math.round((b.t1 || 5) - (b.t0 || 0))), transicion: false, modelo: '' }, e);
+    });
+  });
+}
+async function agAnimador(p) {
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Animador. Escribe el prompt de video (imagen a video) de cada escena. Cada prompt en INGLÉS con 4 bloques en este orden:\nREFS: "The first frame is the provided image: begin on it with the same pose, expression, framing, light and location." (+ si hay transición: "End on the provided last frame.")\nSHOT: tipo de toma, lente en mm, UN solo movimiento de cámara simple (o cámara fija), duración en segundos, "one continuous shot, no cuts".\nACT: qué hace el personaje segundo a segundo, emoción e intención, cómo reacciona; si habla, su línea EXACTA entre comillas en español mexicano y cómo la dice (acento mexicano, velocidad, tono).\nLOCK: "Same characters, wardrobe, lighting and location as the first frame. Absolutely no subtitles, no captions, no text on screen, no logos."\nUna acción simple por clip: los movimientos complejos deforman. Duración = duración de la escena (3-15 s).\n\n${contexto(p)}\n\nPERSONAJES:\n${JSON.stringify(p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion })))}\nESCENAS:\n${JSON.stringify(p.escenas.map(e => { const b = p.guion.beats.find(bb => bb.id === e.beat_id) || {}; return { id: e.id, titulo: e.titulo, descripcion: e.descripcion, emocion: e.emocion, vo: b.vo, dur: e.dur, transicion: e.transicion }; }))}\n\nResponde SOLO JSON: {"escenas":[{"id":"","prompt_video":"","dur":5}]}`;
+  const r = await agente('animador', prompt);
+  await mutar(p.id, x => { for (const e of (r.escenas || [])) { const t = x.escenas.find(s => s.id === e.id); if (t) { t.prompt_video = e.prompt_video || t.prompt_video; if (e.dur) t.dur = Math.max(3, Math.min(15, Math.round(e.dur))); } } });
+}
+async function agRevisor(p, etapa) {
+  let images = [];
+  if (etapa === 'storyboard' && S.sample) {
+    try {
+      const lim = await S.sample.limits();
+      if (lim.images) {
+        const ids = p.escenas.filter(e => e.frame && e.frame.assetId).slice(0, Math.min(lim.images.maxCount, 8)).map(e => e.frame.assetId);
+        for (const id of ids) { const b = await (await fetch(blobUrl(id))).blob(); images.push(await compressImage(b, 768, 0.8)); }
+      }
+    } catch {}
+  }
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Revisor. No construiste este trabajo: tu trabajo es intentar romperlo antes de gastar más créditos. Revisa la etapa "${etapa}" con números, no con "se ve bien".\nChecklist: compáralo contra los ganadores del cerebro (¿el hook es igual o más fuerte que los que ya ganaron? ¿repite algo de lo que ya no funciona?); ¿usa el lenguaje real del cliente?; hook entendible sin sonido antes de 3 s; algo nuevo cada 2-4 s; palabras por segundo de la voz ≤2.6; CTA visible; reglas de marca; claims que la marca no puede sostener; consistencia de personajes entre cuadros (cara, ropa, edad); sujeto suficientemente grande para verse en celular; texto o logos indeseados en las imágenes; lo que debe ser toma real no se generó con IA.${images.length ? `\nTe adjunto ${images.length} cuadros del storyboard en orden.` : ''}\n\n${contexto(p)}\n\nGUION: ${JSON.stringify(p.guion.beats)}\nESCENAS: ${JSON.stringify(p.escenas.map(e => ({ titulo: e.titulo, prompt_imagen: e.prompt_imagen, prompt_video: e.prompt_video, dur: e.dur })))}\n\nResponde SOLO JSON: {"veredicto":"listo|corregir","resumen":"","problemas":[{"donde":"","problema":"","arreglo":""}]}`;
+  const r = await agente('revisor', prompt, images.length ? { images } : {});
+  S.revision = { etapa, ...r }; render();
+}
+
+// ================= Generación en KIE =================
+async function urlParaKie(ref) {
+  // ref: {assetId, kieUrl, kieAt, subido}
+  // Los objetos del estado vienen congelados: nunca se modifican aquí; la URL se guarda en un caché aparte
+  const vigencia = ref.subido ? 20 * 3600e3 : 13 * 24 * 3600e3;
+  if (ref.kieUrl && ref.kieAt && Date.now() - ref.kieAt < vigencia) return ref.kieUrl;
+  if (!ref.assetId) throw new Error('Falta la imagen de referencia.');
+  S.kieCache = S.kieCache || {};
+  const c = S.kieCache[ref.assetId];
+  if (c && Date.now() - c.at < 20 * 3600e3) return c.url;
+  const r = await kie('url_publica', { id: ref.assetId });
+  S.kieCache[ref.assetId] = { url: r.url, at: Date.now() };
+  return r.url;
+}
+function refsDe(p, ids) { return (ids || []).map(id => (p.refs || []).find(r => r.id === id)).filter(Boolean); }
+
+async function generarHoja(pid, perId) {
+  const p = proyecto(); const per = p.personajes.find(x => x.id === perId); if (!per) return;
+  const m = S.ajustes.modeloImg;
+  const urls = [];
+  for (const r of refsDe(p, per.refs)) urls.push(await urlParaKie(r));
+  const prompt = `${FORMATOS[p.formato].estilo}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
+  const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls, aspect_ratio: '16:9', resolution: S.ajustes.resImg, output_format: 'png' } });
+  await mutar(pid, x => { const q = x.personajes.find(y => y.id === perId); q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: m, usd: MODELOS_IMG[m].usd }; });
+}
+async function generarFrame(pid, escId, opts = {}) {
+  const p = proyecto(); const e = p.escenas.find(x => x.id === escId); if (!e) return;
+  const m = S.ajustes.modeloImg;
+  const urls = [];
+  const editar = !!(opts.editar && e.frame && e.frame.assetId);
+  if (editar) urls.push(await urlParaKie(e.frame));
+  for (const perId of e.personajes || []) { const per = p.personajes.find(y => y.id === perId); if (per && per.hoja && per.hoja.assetId) urls.push(await urlParaKie(per.hoja)); }
+  const otras = (e.refsEscenas || []).map(id => p.escenas.find(y => y.id === id)).filter(y => y && y.id !== e.id && y.frame && y.frame.assetId);
+  for (const y of otras) urls.push(await urlParaKie(y.frame));
+  for (const r of refsDe(p, e.refs)) urls.push(await urlParaKie(r));
+  const nombres = (e.personajes || []).map(id => (p.personajes.find(y => y.id === id) || {}).nombre).filter(Boolean);
+  const notaOtras = otras.length ? ` Use the reference frame${otras.length > 1 ? 's' : ''} from the other scene${otras.length > 1 ? 's' : ''} to keep the same people, faces, wardrobe and location where they appear.` : '';
+  const prompt = editar
+    ? `Edit the FIRST provided image. Change only this: ${opts.instruccion}. Keep everything else exactly as in the first image: same people, faces, ages, wardrobe, framing, camera angle, light and location.${notaOtras} Photorealistic, vertical 9:16. No text, no captions, no logos.`
+    : `${e.prompt_imagen}${nombres.length ? ` Keep ${nombres.join(' and ')} exactly as in the character reference sheet (same face, hair, age and wardrobe).` : ''}${notaOtras} Vertical 9:16 frame. No text, no captions, no logos.`;
+  const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls.slice(0, MODELOS_IMG[m].maxRefs), aspect_ratio: '9:16', resolution: S.ajustes.resImg, output_format: 'png' } });
+  await mutar(pid, x => {
+    const q = x.escenas.find(y => y.id === escId);
+    if (q.frame && q.frame.assetId) q.historial = [{ assetId: q.frame.assetId, kieUrl: q.frame.kieUrl, kieAt: q.frame.kieAt, subido: q.frame.subido, fecha: Date.now() }].concat(q.historial || []).slice(0, 6);
+    q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: m, usd: MODELOS_IMG[m].usd, editado: editar }; q.aprobadoFrame = false;
+  });
+}
+// ---- Chat de corrección con el director ----
+async function agCorrector(pid, escId, mensaje) {
+  const p = proyecto(); const idx = p.escenas.findIndex(x => x.id === escId); const e = p.escenas[idx]; if (!e) return;
+  await mutar(pid, x => { const q = x.escenas.find(y => y.id === escId); q.chat = (q.chat || []).concat([{ rol: 'tu', texto: mensaje, fecha: Date.now() }]); });
+  let images = [];
+  try {
+    const lim = S.sample && await S.sample.limits();
+    if (lim && lim.images) {
+      const ids = [e.frame && e.frame.assetId].concat(p.escenas.filter(y => y.id !== e.id && y.frame && y.frame.assetId).map(y => y.frame.assetId)).filter(Boolean).slice(0, Math.min(lim.images.maxCount || 4, 6));
+      for (const id of ids) { const b = await (await fetch(blobUrl(id))).blob(); images.push(await compressImage(b, 768, 0.8)); }
+    }
+  } catch {}
+  const otras = p.escenas.map((y, i) => ({ n: i + 1, id: y.id, titulo: y.titulo, descripcion: y.descripcion, tiene_cuadro: !!(y.frame && y.frame.assetId) }));
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Director de arte en modo corrección. Eduardo te habla en un chat sobre UN cuadro del storyboard (escena ${idx + 1}). Entiende qué quiere, explícale en 1-3 frases en español qué vas a hacer y decide la acción:\n- "editar": cambios puntuales sobre el cuadro actual (expresión, un objeto, ropa, quitar/agregar a alguien, que se vea el tatuaje). Es lo preferido: conserva todo lo demás. Escribe "instruccion_edicion" en INGLÉS, concreta y corta.\n- "regenerar": el cuadro está mal de raíz (encuadre, lugar, composición). Reescribe "prompt_imagen" completo en INGLÉS con las reglas de siempre (bloque de estilo, números, sin texto).\n- "ninguna": si solo pregunta algo o falta info; contesta y pregunta lo mínimo.\nCoherencia: si la escena debe compartir personas o lugar con otra, pon esas escenas en "usar_escenas" (números) para mandarlas como referencia visual. Cuida continuidad de ropa entre escenas del mismo momento, el mismo brazo del tatuaje y edades adultas (nadie que parezca menor de 18).\n\n${contexto(p)}\n\nHISTORIA: ${p.concepto ? p.concepto.historia || '' : ''}\nPERSONAJES: ${JSON.stringify(p.personajes.map(y => ({ nombre: y.nombre, descripcion: y.descripcion })))}\nESCENAS: ${JSON.stringify(otras)}\nESCENA A CORREGIR (${idx + 1}): ${JSON.stringify({ titulo: e.titulo, descripcion: e.descripcion, prompt_imagen: e.prompt_imagen, usa_como_referencia: (e.refsEscenas || []).map(id => p.escenas.findIndex(y => y.id === id) + 1) })}\n${images.length ? `Te adjunto ${images.length} imágenes: la primera es el cuadro actual de esta escena; las demás son los cuadros de las otras escenas en orden.\n` : ''}CHAT HASTA AHORA: ${JSON.stringify((e.chat || []).slice(-8))}\nMENSAJE NUEVO DE EDUARDO: ${mensaje}\n\nResponde SOLO JSON: {"respuesta":"","accion":"editar|regenerar|ninguna","instruccion_edicion":"","prompt_imagen":"","usar_escenas":[1],"descripcion":"descripción en español actualizada o vacío"}`;
+  let r;
+  try { r = await agente('dir-' + escId, prompt, images.length ? { images } : {}); }
+  catch (err) { await mutar(pid, x => { const q = x.escenas.find(y => y.id === escId); q.chat.push({ rol: 'director', texto: 'No pude responder: ' + errMsg(err), fecha: Date.now() }); }); return; }
+  const acc = (r && r.accion) || 'ninguna';
+  await mutar(pid, x => {
+    const q = x.escenas.find(y => y.id === escId);
+    const usar = (r.usar_escenas || []).map(n => x.escenas[Number(n) - 1]).filter(y => y && y.id !== escId).map(y => y.id);
+    if (usar.length) q.refsEscenas = [...new Set([...(q.refsEscenas || []), ...usar])];
+    if (acc === 'regenerar' && r.prompt_imagen) q.prompt_imagen = r.prompt_imagen;
+    if (r.descripcion) q.descripcion = r.descripcion;
+    q.chat.push({ rol: 'director', texto: (r.respuesta || 'Listo.') + (acc === 'editar' ? ' (Corrigiendo sobre el cuadro actual.)' : acc === 'regenerar' ? ' (Rehaciendo el cuadro con un prompt nuevo.)' : ''), fecha: Date.now() });
+  });
+  if (acc === 'editar' && r.instruccion_edicion) await generarFrame(pid, escId, { editar: true, instruccion: r.instruccion_edicion });
+  else if (acc === 'regenerar') await generarFrame(pid, escId);
+}
+function panelCorreccion(p) {
+  const idx = p.escenas.findIndex(x => x.id === S.corrigiendo); const e = p.escenas[idx]; if (!e) return null;
+  const ta = el('textarea', { id: 'chat-' + e.id, rows: 3, placeholder: 'Ej. "El papá tiene que ser el mismo de la escena 1 y verse en shock con el tenedor en el aire. Quita a la niña."' });
+  const enviar = accion('corrector-' + e.id, async () => { const t = ta.value.trim(); if (!t) return; ta.value = ''; await agCorrector(p.id, e.id, t); });
+  ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) enviar(); });
+  const ocup = ocupado('corrector-' + e.id);
+  return el('div', { class: 'card corr', id: 'panel-corr' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, `Corregir escena ${idx + 1} · ${e.titulo || ''}`), el('button', { class: 'btn sm ghost', onclick: () => { S.corrigiendo = null; render(); } }, 'Cerrar')),
+    el('div', { class: 'corr-grid' },
+      el('div', { style: 'display:flex;flex-direction:column;gap:8px' },
+        el('div', { class: 'shot' }, ...media(e.frame, 'img', 'Sin cuadro'), estadoTag(e.frame)),
+        (e.historial || []).length ? el('div', null, el('small', { class: 'muted' }, 'Versiones anteriores (clic para regresar a una):'),
+          el('div', { class: 'hist' }, e.historial.map((h, k) => el('button', { class: 'hist-b', title: 'Regresar a esta versión', onclick: () => mutar(p.id, x => { const q = x.escenas.find(y => y.id === e.id); const actual = q.frame && q.frame.assetId ? { assetId: q.frame.assetId, kieUrl: q.frame.kieUrl, kieAt: q.frame.kieAt, subido: q.frame.subido, fecha: Date.now() } : null; q.historial = q.historial.filter((_, j) => j !== k); if (actual) q.historial.unshift(actual); q.frame = Object.assign({ estado: 'listo', modelo: S.ajustes.modeloImg }, h, { inicio: Date.now() }); q.aprobadoFrame = false; }) }, el('img', { src: blobUrl(h.assetId), alt: 'Versión ' + (k + 1) }))))) : null),
+      el('div', { style: 'display:flex;flex-direction:column;gap:8px;min-width:0' },
+        el('div', { class: 'chat' }, (e.chat || []).length ? e.chat.map(m => el('div', { class: 'msg ' + (m.rol === 'tu' ? 'yo' : 'dir') }, el('b', null, m.rol === 'tu' ? 'Tú' : 'Director'), el('p', null, m.texto)))
+          : el('p', { class: 'note' }, 'Dile al director qué está mal en este cuadro, como se lo dirías a tu equipo. Él decide si lo corrige sobre la misma imagen (conserva todo lo demás) o si lo rehace, y puede usar los cuadros de otras escenas para que la gente y el lugar coincidan.'),
+          ocup ? el('div', { class: 'msg dir' }, el('b', null, 'Director'), el('p', null, el('span', { class: 'spin', 'aria-hidden': 'true' }), ' Viendo los cuadros…')) : null),
+        ta,
+        el('div', { class: 'row' }, el('button', { class: 'btn pri', disabled: ocup || undefined, onclick: enviar }, `Enviar y corregir (≈ ${fmtUSD(MODELOS_IMG[S.ajustes.modeloImg].usd)})`), el('span', { class: 'mono muted' }, 'Ctrl/⌘ + Enter')))));
+}
+function inputVideo(modelo, e, first, last) {
+  const mv = MODELOS_VID[modelo];
+  let d = Math.max(mv.min, Math.min(last ? mv.maxFL : mv.max, e.dur || 5));
+  const prompt = e.prompt_video || e.descripcion || 'Subtle natural movement.';
+  if (modelo === 'google/gemini-omni-flash-1-2') { const i = { prompt, duration: d, aspect_ratio: '9:16', resolution: S.ajustes.resVid, first_frame_url: first }; if (last) i.last_frame_url = last; return { i, d }; }
+  if (modelo === 'bytedance/seedance-2') { const i = { prompt, first_frame_url: first, resolution: S.ajustes.resVid, aspect_ratio: '9:16', duration: d, generate_audio: !!S.ajustes.audioClips, return_last_frame: true }; if (last) i.last_frame_url = last; return { i, d }; }
+  const i = { prompt, image_urls: last ? [first, last] : [first], sound: !!S.ajustes.audioClips, duration: String(d), aspect_ratio: '9:16', mode: 'std' }; return { i, d };
+}
+// El clip quedó viejo si se animó con otro cuadro distinto al actual
+function clipViejo(e) {
+  if (!e || !e.clip || !e.clip.assetId || !e.frame || !e.frame.assetId) return false;
+  if (e.clip.frameId) return e.clip.frameId !== e.frame.assetId;
+  return !!(e.frame.inicio && e.clip.inicio && e.frame.inicio > e.clip.inicio);
+}
+async function generarClip(pid, escId) {
+  const p = proyecto(); const idx = p.escenas.findIndex(x => x.id === escId); const e = p.escenas[idx];
+  if (!e || !e.frame || !e.frame.assetId) { toast('Primero genera el cuadro de esta escena.'); return; }
+  const modelo = e.modelo || S.ajustes.modeloVid;
+  const first = await urlParaKie(e.frame);
+  let last = null;
+  const sig = p.escenas[idx + 1];
+  if (e.transicion && sig && sig.frame && sig.frame.assetId) last = await urlParaKie(sig.frame);
+  const { i, d } = inputVideo(modelo, e, first, last);
+  const t = await kie('crear_tarea', { model: modelo, input: i });
+  await mutar(pid, x => { const q = x.escenas.find(y => y.id === escId); q.clip = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo, usd: MODELOS_VID[modelo].usdS * d, dur: d, frameId: e.frame.assetId }; q.aprobadoClip = false; const fr = x.escenas[idx].frame; if (fr && fr.kieUrl !== first) { fr.kieUrl = first; fr.kieAt = Date.now(); fr.subido = !!(S.kieCache && S.kieCache[fr.assetId] && S.kieCache[fr.assetId].url === first); } });
+}
+async function generarVoz(pid) {
+  const p = proyecto(); const v = p.voz;
+  if (!v.texto.trim()) { toast('Escribe el texto de la voz.'); return; }
+  const t = await kie('crear_tarea', { model: 'elevenlabs/text-to-speech-multilingual-v2', input: { text: v.texto, voice: v.voice, stability: 0.5, similarity_boost: 0.75, style: 0, speed: Number(v.speed) || 1 } });
+  await mutar(pid, x => { x.voz.audio = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: 'elevenlabs' }; });
+}
+async function traerAAsset(url, tipo) {
+  // En AdDissector el servidor baja el archivo de KIE y lo guarda en Supabase.
+  const r = await kie('guardar_url', { url, tipo });
+  S.espacio = null;
+  return r.id;
+}
+
+// ---- Seguimiento de tareas ----
+const enCurso = new Set();
+function objetivos(p) {
+  const out = [];
+  p.personajes.forEach(x => x.hoja && out.push({ obj: x.hoja, path: ['personajes', x.id, 'hoja'], tipo: 'image/png' }));
+  p.escenas.forEach(x => { x.frame && out.push({ obj: x.frame, path: ['escenas', x.id, 'frame'], tipo: 'image/png' }); x.clip && out.push({ obj: x.clip, path: ['escenas', x.id, 'clip'], tipo: 'video/mp4' }); });
+  if (p.voz && p.voz.audio) out.push({ obj: p.voz.audio, path: ['voz', null, 'audio'], tipo: 'audio/mpeg' });
+  return out;
+}
+function setObj(x, path, fn) {
+  let o = path[0] === 'voz' ? x.voz : (x[path[0]] || []).find(y => y.id === path[1]);
+  if (o && o[path[2]]) fn(o[path[2]]);
+}
+async function revisarTareas() {
+  const p = proyecto(); if (!p || !S.mcp || document.hidden) return;
+  for (const t of objetivos(p)) {
+    if (!t.obj || t.obj.estado !== 'generando' || !t.obj.taskId || enCurso.has(t.obj.taskId)) continue;
+    enCurso.add(t.obj.taskId);
+    try {
+      const st = await kie('estado_tarea', { taskId: t.obj.taskId });
+      if (st.state === 'success' && st.resultUrls && st.resultUrls[0]) {
+        await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'descargando'; }));
+        const assetId = await traerAAsset(st.resultUrls[0], t.tipo);
+        await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'listo'; o.assetId = assetId; o.kieUrl = st.resultUrls[0]; o.kieAt = Date.now(); o.subido = false; o.lastFrame = st.lastFrameUrl || null; o.creditos = st.creditsConsumed; }));
+        refrescarCreditos();
+      } else if (st.state === 'fail') {
+        await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'error'; o.error = st.failMsg || 'KIE no pudo generarlo'; }));
+      }
+    } catch (e) {
+      if (e && (e.code === 'server_not_connected' || e.code === 'needs_reauth')) { S.kie = { estado: 'error', error: e }; pintarChips(); }
+      else await mutar(p.id, x => setObj(x, t.path, o => { if (o.estado === 'descargando') { o.estado = 'generando'; } }));
+    } finally { enCurso.delete(t.obj.taskId); }
+  }
+}
+
+// ================= Acciones con manejo de errores =================
+function accion(nombre, fn) {
+  return async (ev) => {
+    if (S.busy.has(nombre)) return;
+    S.busy.add(nombre); render();
+    try { await fn(ev); } catch (e) { toast(errMsg(e), 7000); }
+    finally { S.busy.delete(nombre); render(); }
+  };
+}
+const ocupado = (n) => S.busy.has(n);
+function btn(label, nombre, fn, cls = 'btn', extra = {}) {
+  const b = el('button', Object.assign({ class: cls, onclick: accion(nombre, fn) }, extra), ocupado(nombre) ? [el('span', { class: 'spin', 'aria-hidden': 'true' }), ' Trabajando…'] : label);
+  if (ocupado(nombre)) b.disabled = true;
+  return b;
+}
+function campo(p, key, label, tipo = 'input', extra = {}) {
+  const props = Object.assign({ id: 'f-' + key, value: p[key] ?? '', onchange: (ev) => mutar(p.id, x => { x[key] = tipo === 'number' ? Number(ev.target.value) : ev.target.value; }) }, extra);
+  const ctl = tipo === 'textarea' ? el('textarea', props) : tipo === 'number' ? el('input', Object.assign({ type: 'number' }, props)) : el('input', props);
+  return el('label', null, label, ctl);
+}
+function selectField(p, key, label, opts) {
+  const s = el('select', { id: 'f-' + key, onchange: (ev) => mutar(p.id, x => { x[key] = ev.target.value; }) }, Object.entries(opts).map(([k, v]) => el('option', { value: k }, typeof v === 'string' ? v : v.nombre)));
+  s.value = p[key]; return el('label', null, label, s);
+}
+
+// ================= Render =================
+function render() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#main, #marcaBox') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'file') { S.pendingRender = true; renderLista(); return; }
+  S.pendingRender = false;
+  renderMarcaBox(); renderLista(); renderMain();
+}
+document.addEventListener('focusout', () => setTimeout(() => { if (S.pendingRender) render(); }, 0));
+
+function renderLista() {
+  const host = $('#lista'); host.replaceChildren();
+  // Orden fijo por nombre (A1, A2… A10) para que la lista no brinque cada vez que algo se guarda
+  const arr = [...S.proyectos.values()].filter(p => S.marcaActiva === '*' || p.marca === S.marcaActiva).sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { numeric: true, sensitivity: 'base' }));
+  if (!arr.length) { host.append(el('p', { class: 'muted', style: 'padding:8px;font-size:13px' }, S.proyectos.size ? `Aún no hay anuncios de ${S.marcaActiva === '*' ? 'ninguna marca' : marcaDe(S.marcaActiva).nombre}. Crea el primero con "+ Nuevo anuncio" o impórtalo desde un chat.` : 'Aún no hay anuncios. Crea el primero con "+ Nuevo anuncio".')); return; }
+  const item = (p) => {
+    const nClips = p.escenas.filter(e => e.clip && e.clip.estado === 'listo').length;
+    const gen = objetivos(p).filter(t => t.obj && t.obj.estado === 'generando').length;
+    return el('button', { class: 'proj' + (p.id === S.actual ? ' on' : ''), onclick: () => { S.actual = p.id; S.revision = null; S.borrar = null; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; render(); } },
+      el('b', null, p.nombre || 'Sin nombre'),
+      el('small', null, `${marcaDe(p.marca).nombre} · ${FORMATOS[p.formato] ? FORMATOS[p.formato].nombre : ''}${p.resultado ? ' · ' + p.resultado.veredicto : ''}`),
+      el('small', null, `${p.escenas.length} escenas · ${nClips} clips${gen ? ` · ${gen} generando` : ''}`));
+  };
+  const activos = arr.filter(p => !p.archivado), archivados = arr.filter(p => p.archivado);
+  activos.forEach(p => host.append(item(p)));
+  if (archivados.length) host.append(el('details', { class: 'archivo', open: archivados.some(p => p.id === S.actual) || undefined }, el('summary', null, `Archivados (${archivados.length})`), ...archivados.map(item)));
+}
+async function duplicarProyecto(p) {
+  const id = uid();
+  const c = clone(p);
+  Object.assign(c, { id, nombre: (p.nombre || 'Anuncio') + ' (copia)', archivado: false, creado: Date.now(), actualizado: Date.now() });
+  // La copia conserva guion, prompts, hojas y cuadros; los clips se rehacen
+  c.escenas.forEach(e => { e.clip = null; e.aprobadoClip = false; });
+  c.entrega = { orden: [], audio: 'mantener' };
+  S.proyectos.set(id, c); S.actual = id; S.tab = 'idea'; render();
+  if (S.db) try { await S.db.doc('proyectos/' + id).set(c); } catch (e) { toast('No se pudo guardar la copia: ' + (e.message || e.code)); }
+}
+async function eliminarProyecto(p) {
+  S.proyectos.delete(p.id); S.actual = null; S.borrar = null; render();
+  if (S.db) try { await S.db.doc('proyectos/' + p.id).delete(); toast('Anuncio eliminado'); } catch (e) { toast('No se pudo eliminar: ' + (e.message || e.code)); }
+}
+function accionesProyecto(p) {
+  const confirmando = S.borrar === p.id;
+  return el('div', { class: 'proj-acc' },
+    el('button', { class: 'btn sm ghost', onclick: () => { S.resultadoForm = S.resultadoForm === p.id ? null : p.id; render(); } }, p.resultado ? `Resultado: ${p.resultado.veredicto}` : 'Registrar resultado'),
+    el('button', { class: 'btn sm ghost', onclick: () => duplicarProyecto(p) }, 'Duplicar'),
+    el('button', { class: 'btn sm ghost', onclick: () => mutar(p.id, x => { x.archivado = !x.archivado; }).then(() => toast(p.archivado ? 'Regresó a la lista' : 'Movido a Archivados')) }, p.archivado ? 'Sacar de archivados' : 'Archivar'),
+    confirmando
+      ? [el('button', { class: 'btn sm pri', style: 'background:var(--rec);border-color:var(--rec)', onclick: () => eliminarProyecto(p) }, 'Sí, eliminar para siempre'), el('button', { class: 'btn sm ghost', onclick: () => { S.borrar = null; render(); } }, 'Cancelar')]
+      : el('button', { class: 'btn sm ghost danger', onclick: () => { S.borrar = p.id; render(); } }, 'Eliminar'));
+}
+function etapaHecha(p, t) {
+  return t === 'idea' ? !!p.concepto : t === 'guion' ? p.guion.beats.length > 0 : t === 'story' ? p.escenas.length > 0 && p.escenas.every(e => e.frame && e.frame.estado === 'listo')
+    : t === 'anim' ? p.escenas.length > 0 && p.escenas.every(e => e.clip && e.clip.estado === 'listo') : t === 'voz' ? !!(p.voz.audio && p.voz.audio.estado === 'listo') : !!(p.montaje && p.montaje.assetId);
+}
+function renderMain() {
+  const m = $('#main'); m.replaceChildren();
+  if (S.showAjustes) { m.append(vistaAjustes()); return; }
+  if (S.showImportar) { m.append(vistaImportar()); return; }
+  if (S.showCerebro) { m.append(vistaCerebro(S.showCerebro)); return; }
+  m.append(...avisos());
+  const p = proyecto();
+  if (!p) {
+    m.append(el('div', { class: 'card empty' }, el('h1', null, S.marcaActiva !== '*' ? `Anuncios de ${marcaDe(S.marcaActiva).nombre}` : 'Tu sala de producción de anuncios'),
+      el('p', { class: 'note' }, 'Cuéntale una idea al estudio. Los agentes la convierten en conceptos, guion, storyboard y prompts de animación; KIE genera las imágenes, los clips y la voz, y al final te entrega el video crudo para subtitular y editar.'),
+      el('button', { class: 'btn pri', onclick: crearProyecto }, '+ Nuevo anuncio')));
+    return;
+  }
+  m.append(el('div', { class: 'row' },
+    el('div', { style: 'flex:1;min-width:220px' }, el('input', { class: 'titulo-in', id: 'titulo-' + p.id, 'aria-label': 'Nombre del anuncio', value: p.nombre || '', placeholder: 'Sin nombre', onchange: ev => mutar(p.id, x => { x.nombre = ev.target.value.trim() || 'Sin nombre'; }) })),
+    p.archivado ? el('span', { class: 'pill' }, 'Archivado') : null,
+    el('span', { class: 'pill' }, marcaDe(p.marca).nombre), el('span', { class: 'pill' }, `${p.duracion} s`)));
+  m.append(accionesProyecto(p));
+  if (S.resultadoForm === p.id) m.append(cardResultado(p));
+  m.append(el('div', { class: 'tabs', role: 'tablist' }, TABS.map(([k, l], i) => el('button', { class: 'tab' + (S.tab === k ? ' on' : ''), role: 'tab', 'aria-selected': S.tab === k ? 'true' : 'false', onclick: () => { S.tab = k; S.revision = null; render(); } }, el('span', { class: 'dot' + (etapaHecha(p, k) ? ' done' : '') }), el('span', { class: 'n' }, i + 1), l))));
+  const v = { idea: vistaIdea, guion: vistaGuion, story: vistaStory, anim: vistaAnim, voz: vistaVoz, entrega: vistaEntrega }[S.tab];
+  m.append(v(p));
+  if (S.revision) m.append(vistaRevision());
+}
+function cajaLlave(compacta) {
+  const inp = el('input', { id: 'kieKey', type: 'password', autocomplete: 'off', placeholder: 'Pega aquí tu API key de KIE', value: getKey() });
+  return el('div', { class: 'row' }, el('div', { style: 'flex:1;min-width:220px' }, inp),
+    el('button', { class: 'btn pri', onclick: () => { setKey(inp.value.trim()); toast(inp.value.trim() ? 'Llave guardada en este navegador' : 'Llave borrada'); refrescarCreditos(); render(); } }, 'Guardar'),
+    !compacta && getKey() ? el('button', { class: 'btn ghost danger', onclick: () => { setKey(''); S.kie = { estado: 'error', error: { code: 'sin_llave' } }; pintarChips(); render(); } }, 'Borrar llave') : null);
+}
+function avisos() {
+  const out = [];
+  if (!getKey()) {
+    out.push(el('div', { class: 'banner' }, el('b', null, 'Pega tu API key de KIE para empezar'), el('p', { class: 'note' }, 'La encuentras en kie.ai/api-key. Se guarda solo en este navegador.'), cajaLlave(true)));
+    return out;
+  }
+  if (S.kie.estado === 'error' && S.kie.error && S.kie.error.code !== 'sin_llave') {
+    out.push(el('div', { class: 'banner err' }, el('b', null, 'El estudio no puede hablar con KIE todavía'), el('p', null, errMsg(S.kie.error)),
+      el('div', { class: 'row' }, el('button', { class: 'btn sm', onclick: () => { S.showAjustes = true; render(); } }, 'Ver cómo conectarlo'), el('button', { class: 'btn sm ghost', onclick: refrescarCreditos }, 'Reintentar'))));
+  }
+  if (S.agentes === 'no') out.push(el('div', { class: 'banner' }, el('b', null, 'Los agentes no están disponibles en esta vista'), el('p', { class: 'note' }, 'Abre el estudio en claude.ai con tu cuenta. Mientras tanto puedes escribir guion y prompts a mano y generar con KIE.')));
+  return out;
+}
+
+// ---- 1 Idea ----
+function vistaIdea(p) {
+  const card = el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' },
+    el('div', { class: 'grid2' },
+      campo(p, 'nombre', 'Nombre del anuncio'),
+      selectField(p, 'marca', 'Marca', Object.fromEntries(listaMarcas().map(m => [m.id, m.nombre]).concat(MARCAS[p.marca] || S.marcas.has(p.marca) ? [] : [[p.marca, marcaDe(p.marca).nombre]]))),
+      selectField(p, 'formato', 'Formato visual', FORMATOS),
+      selectField(p, 'estructura', 'Estructura de historia', ESTRUCTURAS),
+      selectField(p, 'modo', 'Qué quieres producir', { completo: 'Historia completa', hooks: 'Solo hooks (variantes)' }),
+      p.modo === 'hooks' ? campo(p, 'nHooks', 'Cuántos hooks', 'number', { min: 1, max: 12 }) : campo(p, 'duracion', 'Duración objetivo (segundos)', 'number', { min: 6, max: 240 }),
+    ),
+    el('p', { class: 'note' }, FORMATOS[p.formato].uso + ' · ' + (ESTRUCTURAS[p.estructura].beats.join(' → ') || 'El agente decide la estructura.')),
+    campo(p, 'idea', 'Tu idea (dila como se la dirías al equipo)', 'textarea', { rows: 4, placeholder: 'Ej. "Yo tengo una relación abierta con los tatuajes". Un chavo enamoradizo que no se compromete con un solo diseño; probó chicle, impresos y henna de playa y todo se veía falso; encontró Feel Ink…' }),
+    campo(p, 'avatar', 'Avatar o público (opcional)'),
+    el('details', null, el('summary', null, 'Contexto extra solo para este anuncio'),
+      el('div', { style: 'display:flex;flex-direction:column;gap:8px;margin-top:8px' },
+        el('p', { class: 'note' }, `Los agentes ya leen el cerebro de ${marcaDe(p.marca).nombre}. Aquí va solo lo que aplica a este anuncio (una oferta distinta, un dato del brief, una referencia).`),
+        el('textarea', { id: 'f-ficha', rows: 4, value: [p.marcaFicha, p.marcaReglas].filter(Boolean).join('\n'), onchange: ev => mutar(p.id, x => { x.marcaFicha = ev.target.value; x.marcaReglas = ''; }) }))),
+    el('div', { class: 'row' },
+      btn('Agente creativo: proponer 3 conceptos', 'creativo', () => agCreativo(p), 'btn agent'),
+      el('button', { class: 'btn', onclick: () => mutar(p.id, x => { x.concepto = { id: uid(), titulo: x.nombre, angulo: '', hook_texto: '', historia: x.idea }; }).then(() => { S.tab = 'guion'; render(); }) }, 'Usar mi idea tal cual')),
+  );
+  const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' }, cardEstratega(p), card);
+  if (p.conceptos.length) {
+    out.append(el('div', { class: 'concepts' }, p.conceptos.map(c => el('div', { class: 'card concept' + (p.concepto && p.concepto.id === c.id ? ' on' : '') },
+      el('h3', null, c.titulo),
+      el('dl', { class: 'kv' }, el('dt', null, 'Ángulo'), el('dd', null, c.angulo), el('dt', null, 'Avatar'), el('dd', null, c.avatar), el('dt', null, 'Dolor'), el('dd', null, c.dolor),
+        el('dt', null, 'Hook'), el('dd', null, el('b', null, c.hook_texto)), el('dt', null, 'Se ve'), el('dd', null, c.hook_visual), el('dt', null, 'Historia'), el('dd', null, c.historia)),
+      el('p', { class: 'note' }, c.por_que),
+      el('button', { class: 'btn pri sm', onclick: () => mutar(p.id, x => { x.concepto = c; if (!x.nombre || x.nombre === 'Anuncio nuevo') x.nombre = c.titulo; }).then(() => { S.tab = 'guion'; render(); }) }, p.concepto && p.concepto.id === c.id ? 'Elegido' : 'Elegir este')))));
+  }
+  return out;
+}
+
+// ---- 2 Guion ----
+function vistaGuion(p) {
+  const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  if (!p.concepto) { out.append(el('div', { class: 'card empty' }, el('p', null, 'Elige un concepto en la etapa Idea para escribir el guion.'))); return out; }
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, p.concepto.titulo || 'Concepto'), btn(p.guion.beats.length ? 'Reescribir guion' : 'Agente guionista: escribir guion', 'guionista', () => agGuionista(p), 'btn agent')),
+    el('p', { class: 'note' }, p.concepto.hook_texto ? 'Hook: ' + p.concepto.hook_texto : p.concepto.historia || '')));
+  if (!p.guion.beats.length) return out;
+  const tot = p.guion.beats.reduce((s, b) => Math.max(s, Number(b.t1) || 0), 0);
+  const palabras = p.guion.beats.reduce((s, b) => s + String(b.vo || '').split(/\s+/).filter(Boolean).length, 0);
+  const pps = tot ? palabras / tot : 0;
+  out.append(el('div', { class: 'sum' }, el('span', null, 'Duración ', el('b', null, tot + ' s')), el('span', null, 'Palabras de voz ', el('b', null, palabras)),
+    el('span', { style: pps > 2.6 ? 'color:var(--rec)' : '' }, 'Ritmo ', el('b', null, pps.toFixed(2) + ' pal/s'), pps > 2.6 ? ' · muy rápido (máx. 2.6)' : ''),
+    el('span', null, 'Escenas IA ', el('b', null, p.guion.beats.filter(b => b.tipo !== 'real').length)), el('span', null, 'Tomas reales ', el('b', null, p.guion.beats.filter(b => b.tipo === 'real').length))));
+  const upd = (bid, k, num) => ev => mutar(p.id, x => { const b = x.guion.beats.find(y => y.id === bid); b[k] = num ? Number(ev.target.value) : ev.target.value; x.guion.vo = x.guion.beats.map(y => y.vo).filter(Boolean).join(' '); });
+  out.append(el('div', { class: 'tablewrap' }, el('table', null,
+    el('thead', null, el('tr', null, ['Bloque', 'Desde', 'Hasta', 'Momento', 'Escena', 'Voz / diálogo', 'Texto en pantalla', 'Tipo', ''].map(h => el('th', null, h)))),
+    el('tbody', null, p.guion.beats.map((b, i) => el('tr', null,
+      el('td', { style: 'width:90px' }, el('input', { id: 'g-' + b.id + '-grupo', value: b.grupo || '', onchange: upd(b.id, 'grupo') })),
+      el('td', { style: 'width:64px' }, el('input', { id: 'g-' + b.id + '-t0', class: 'tc', type: 'number', step: '0.5', value: b.t0, onchange: upd(b.id, 't0', true) })),
+      el('td', { style: 'width:64px' }, el('input', { id: 'g-' + b.id + '-t1', class: 'tc', type: 'number', step: '0.5', value: b.t1, onchange: upd(b.id, 't1', true) })),
+      el('td', { style: 'width:130px' }, el('textarea', { id: 'g-' + b.id + '-momento', value: b.momento || '', onchange: upd(b.id, 'momento') })),
+      el('td', null, el('textarea', { id: 'g-' + b.id + '-escena', value: b.escena || '', onchange: upd(b.id, 'escena') })),
+      el('td', null, el('textarea', { id: 'g-' + b.id + '-vo', value: b.vo || '', onchange: upd(b.id, 'vo') })),
+      el('td', null, el('textarea', { id: 'g-' + b.id + '-texto', value: b.texto || '', onchange: upd(b.id, 'texto') })),
+      el('td', { style: 'width:90px' }, (() => { const s = el('select', { id: 'g-' + b.id + '-tipo', onchange: upd(b.id, 'tipo') }, el('option', { value: 'ia' }, 'IA'), el('option', { value: 'real' }, 'Real')); s.value = b.tipo === 'real' ? 'real' : 'ia'; return s; })()),
+      el('td', { style: 'width:40px' }, el('button', { class: 'btn sm ghost danger', 'aria-label': 'Quitar beat ' + (i + 1), onclick: () => mutar(p.id, x => { x.guion.beats = x.guion.beats.filter(y => y.id !== b.id); }) }, '×'))))))));
+  out.append(el('div', { class: 'row' },
+    el('button', { class: 'btn sm', onclick: () => mutar(p.id, x => { const l = x.guion.beats[x.guion.beats.length - 1]; const t0 = l ? Number(l.t1) : 0; x.guion.beats.push({ id: uid(), grupo: '', t0, t1: t0 + 3, momento: '', escena: '', vo: '', texto: '', tipo: 'ia' }); }) }, '+ Agregar beat'),
+    btn('Revisor: revisar guion', 'revisor', () => agRevisor(p, 'guion'), 'btn'),
+    el('button', { class: 'btn pri', onclick: () => { S.tab = 'story'; render(); } }, 'Siguiente: storyboard →')));
+  return out;
+}
+
+// ---- 3 Storyboard ----
+function estadoTag(o) {
+  if (!o) return null;
+  if (o.estado === 'listo') return el('span', { class: 'tagr ok' }, 'listo');
+  if (o.estado === 'error') return el('span', { class: 'tagr err' }, 'error');
+  return el('span', { class: 'tagr run', 'data-inicio': o.estado === 'descargando' ? null : o.inicio }, o.estado === 'descargando' ? 'bajando' : 'generando' + (o.inicio ? ' · ' + hace(o.inicio) : ''));
+}
+function media(o, tipo, ph) {
+  const kids = [];
+  if (o && o.assetId) kids.push(tipo === 'video' ? el('video', { src: blobUrl(o.assetId), controls: true, playsinline: true, preload: 'metadata', muted: false }) : el('img', { src: blobUrl(o.assetId), alt: ph }));
+  else kids.push(el('span', null, o && o.estado === 'error' ? explicaFalla(o.error, o.modelo) : o ? 'Generando en KIE…' : ph));
+  return kids;
+}
+function falla(o) {
+  if (!o || o.estado !== 'error') return null;
+  return el('div', { class: 'falla' }, el('b', null, explicaFalla(o.error, o.modelo)), o.error ? el('small', null, 'KIE: ' + o.error) : null);
+}
+function vistaStory(p) {
+  const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  if (!p.guion.beats.length) { out.append(el('div', { class: 'card empty' }, el('p', null, 'Escribe el guion primero.'))); return out; }
+  // referencias
+  const fileIn = el('input', { type: 'file', accept: 'image/*', multiple: true, id: 'refUp', style: 'max-width:260px' });
+  fileIn.addEventListener('change', accion('subir', async () => {
+    if (!S.assets) throw new Error('No tienes permiso para guardar archivos en este estudio.');
+    const nuevos = [];
+    for (const f of fileIn.files) { const b = await compressImage(f, 1600, 0.9); const up = await S.assets.upload(b, { type: 'image/jpeg' }); nuevos.push({ id: 'r' + uid().slice(0, 4), tipo: 'referencia', nota: f.name.replace(/\.[^.]+$/, ''), assetId: up.id }); }
+    await mutar(p.id, x => { x.refs = (x.refs || []).concat(nuevos); });
+  }));
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Referencias'), fileIn),
+    el('p', { class: 'note' }, 'Sube caras de Pinterest para bloquear personajes, lugares o fotos reales de producto. Dile al director en la nota para qué sirve cada una.'),
+    el('div', { class: 'refs' }, (p.refs || []).map(r => el('div', { class: 'ref' }, el('div', { class: 'th' }, el('img', { src: blobUrl(r.assetId), alt: r.nota || r.id })),
+      el('input', { id: 'ref-' + r.id, value: r.nota || '', 'aria-label': 'Nota de la referencia ' + r.id, onchange: ev => mutar(p.id, x => { x.refs.find(y => y.id === r.id).nota = ev.target.value; }) }),
+      el('span', { class: 'mono' }, r.id),
+      el('button', { class: 'btn sm ghost danger', onclick: () => mutar(p.id, x => { x.refs = x.refs.filter(y => y.id !== r.id); }) }, 'Quitar')))),
+  ));
+  const nImgs = p.personajes.length + p.escenas.length;
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Dirección de arte'),
+      btn(p.escenas.length ? 'Rehacer storyboard' : 'Agente director: armar storyboard', 'director', () => agDirector(p), 'btn agent')),
+    el('p', { class: 'note' }, `Imagen: ${MODELOS_IMG[S.ajustes.modeloImg].nombre} a ${S.ajustes.resImg}, ${fmtUSD(MODELOS_IMG[S.ajustes.modeloImg].usd)} por imagen aprox. Este storyboard completo: ${nImgs} imágenes ≈ ${fmtUSD(nImgs * MODELOS_IMG[S.ajustes.modeloImg].usd)}. Arregla los cuadros aquí antes de animar: es lo más barato.`)));
+  if (p.personajes.length) {
+    out.append(el('h2', { class: 'h' }, 'Personajes · primero genera su hoja para bloquear la cara'));
+    out.append(el('div', { class: 'grid2', style: 'grid-template-columns:repeat(auto-fill,minmax(260px,380px))' }, p.personajes.map(per => el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+      el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, per.nombre), el('span', { class: 'mono' }, per.id)),
+      el('p', { class: 'note' }, per.descripcion),
+      el('div', { class: 'shot', style: 'aspect-ratio:16/9' }, ...media(per.hoja, 'img', 'Hoja de personaje (3 vistas)'), estadoTag(per.hoja)),
+      el('label', null, 'Prompt de la hoja (inglés)', el('textarea', { class: 'code', id: 'per-' + per.id, rows: 4, value: per.prompt_hoja || '', onchange: ev => mutar(p.id, x => { x.personajes.find(y => y.id === per.id).prompt_hoja = ev.target.value; }) })),
+      refsChecks(p, per.refs, ids => mutar(p.id, x => { x.personajes.find(y => y.id === per.id).refs = ids; })),
+      el('div', { class: 'row' }, btn(per.hoja ? 'Regenerar hoja' : 'Generar hoja', 'hoja-' + per.id, () => generarHoja(p.id, per.id), 'btn pri sm'))))));
+  }
+  if (p.escenas.length) {
+    const sinFrame = p.escenas.filter(e => !e.frame || e.frame.estado === 'error');
+    out.append(el('div', { class: 'row' }, el('h2', { class: 'h', style: 'flex:1' }, `Cuadros · ${p.escenas.length} escenas`),
+      sinFrame.length ? btn(`Generar ${sinFrame.length} cuadros pendientes (≈ ${fmtUSD(sinFrame.length * MODELOS_IMG[S.ajustes.modeloImg].usd)})`, 'frames-todos', async () => { for (const e of sinFrame) await generarFrame(p.id, e.id); }, 'btn pri') : null,
+      btn('Revisor: revisar storyboard', 'revisor', () => agRevisor(p, 'storyboard'), 'btn')));
+    out.append(el('div', { class: 'board' }, p.escenas.map((e, i) => {
+      const b = p.guion.beats.find(x => x.id === e.beat_id) || {};
+      return el('div', { class: 'card frame', style: 'padding:10px' },
+        el('div', { class: 'shot' }, el('span', { class: 'tagl' }, `${String(i + 1).padStart(2, '0')} · ${b.t0 ?? ''}-${b.t1 ?? ''}s`), ...media(e.frame, 'img', e.titulo || 'Cuadro'), estadoTag(e.frame)),
+        el('b', null, e.titulo || ''), el('p', { class: 'note', style: 'font-size:12px' }, e.descripcion || ''),
+        el('details', null, el('summary', null, 'Prompt y referencias'),
+          el('textarea', { class: 'code', id: 'esc-' + e.id, rows: 6, value: e.prompt_imagen || '', onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).prompt_imagen = ev.target.value; }) }),
+          el('div', { class: 'checks', style: 'margin-top:6px' }, p.personajes.map(per => el('label', null, el('input', { type: 'checkbox', checked: (e.personajes || []).includes(per.id), onchange: ev => mutar(p.id, x => { const s = x.escenas.find(y => y.id === e.id); s.personajes = ev.target.checked ? [...new Set([...(s.personajes || []), per.id])] : (s.personajes || []).filter(z => z !== per.id); }) }), per.nombre))),
+          refsChecks(p, e.refs, ids => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).refs = ids; })),
+          p.escenas.length > 1 ? el('div', { class: 'checks', style: 'margin-top:6px' }, el('span', { class: 'muted', style: 'font-size:12px' }, 'Igualar con el cuadro de:'), p.escenas.map((y, j) => y.id === e.id ? null : el('label', null, el('input', { type: 'checkbox', checked: (e.refsEscenas || []).includes(y.id), onchange: ev => mutar(p.id, x => { const q = x.escenas.find(z => z.id === e.id); q.refsEscenas = ev.target.checked ? [...new Set([...(q.refsEscenas || []), y.id])] : (q.refsEscenas || []).filter(z => z !== y.id); }) }), 'Escena ' + (j + 1)))) : null),
+        e.frame && e.frame.assetId ? el('button', { class: 'btn sm agent', onclick: () => { S.corrigiendo = e.id; render(); setTimeout(() => { const n = document.getElementById('panel-corr'); if (n) n.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); } }, (e.chat || []).length ? `Corregir con el director (${e.chat.length})` : 'Corregir con el director') : null,
+        el('div', { class: 'row' }, btn(e.frame ? 'Regenerar' : 'Generar', 'frame-' + e.id, () => generarFrame(p.id, e.id), 'btn sm pri'),
+          e.frame && e.frame.assetId ? el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink)' }, el('input', { type: 'checkbox', style: 'width:auto', checked: e.aprobadoFrame, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).aprobadoFrame = ev.target.checked; }) }), 'Aprobado') : null));
+    })));
+    if (S.corrigiendo && p.escenas.some(x => x.id === S.corrigiendo)) out.append(panelCorreccion(p));
+    const reales = p.guion.beats.filter(b => b.tipo === 'real');
+    if (reales.length) out.append(el('div', { class: 'card' }, el('h3', null, 'Tomas reales que tu equipo graba'), el('ul', null, reales.map(b => el('li', null, `${b.t0}-${b.t1}s · ${b.escena}`)))));
+    out.append(el('div', { class: 'row' }, el('button', { class: 'btn pri', onclick: () => { S.tab = 'anim'; render(); } }, 'Siguiente: animación →')));
+  }
+  return out;
+}
+function refsChecks(p, sel, onSet) {
+  if (!(p.refs || []).length) return null;
+  const cur = new Set(sel || []);
+  return el('div', { class: 'checks' }, el('span', { class: 'muted', style: 'font-size:12px' }, 'Refs:'), p.refs.map(r => el('label', null, el('input', { type: 'checkbox', checked: cur.has(r.id), onchange: ev => { ev.target.checked ? cur.add(r.id) : cur.delete(r.id); onSet([...cur]); } }), r.nota || r.id)));
+}
+
+// ---- 4 Animación ----
+function costoClips(p, lista) { return lista.reduce((s, e) => { const m = MODELOS_VID[e.modelo || S.ajustes.modeloVid]; return s + m.usdS * Math.max(m.min, Math.min(m.max, e.dur || 5)); }, 0); }
+function vistaAnim(p) {
+  const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  if (!p.escenas.length) { out.append(el('div', { class: 'card empty' }, el('p', null, 'Arma el storyboard primero.'))); return out; }
+  const listos = p.escenas.filter(e => e.frame && e.frame.assetId);
+  const pend = listos.filter(e => !e.clip || e.clip.estado === 'error' || clipViejo(e));
+  const sv = el('select', { id: 'modeloVid', onchange: ev => { S.ajustes.modeloVid = ev.target.value; saveAjustes(); render(); } }, Object.entries(MODELOS_VID).map(([k, v]) => el('option', { value: k }, `${v.nombre} · ≈${fmtUSD(v.usdS)}/s`)));
+  sv.value = S.ajustes.modeloVid;
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Animación'), btn(p.escenas.some(e => e.prompt_video) ? 'Reescribir prompts de video' : 'Agente animador: escribir prompts', 'animador', () => agAnimador(p), 'btn agent')),
+    el('div', { class: 'grid2' }, el('label', null, 'Modelo de video por defecto', sv),
+      el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink);gap:6px' }, el('input', { type: 'checkbox', style: 'width:auto', checked: S.ajustes.audioClips, onchange: ev => { S.ajustes.audioClips = ev.target.checked; saveAjustes(); } }), 'Generar sonido ambiente en los clips')),
+    el('p', { class: 'note' }, `Omni Flash es el más barato para probar. Seedance 2.0 actúa mejor. Kling 3.0 cuida más el movimiento. Activa "transición" en una escena para que termine en el cuadro de la siguiente.`),
+    pend.length ? btn(`Animar ${pend.length} escenas (≈ ${fmtUSD(costoClips(p, pend))})`, 'clips-todos', async () => { for (const e of pend) await generarClip(p.id, e.id); }, 'btn pri') : null));
+  out.append(el('div', { class: 'board' }, p.escenas.map((e, i) => {
+    const sm = el('select', { id: 'mv-' + e.id, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).modelo = ev.target.value; }) }, el('option', { value: '' }, 'Modelo por defecto'), Object.entries(MODELOS_VID).map(([k, v]) => el('option', { value: k }, v.nombre)));
+    sm.value = e.modelo || '';
+    const viejo = clipViejo(e); const verViejo = viejo && S.verViejo && S.verViejo[e.id];
+    const mostrarClip = e.clip && e.clip.assetId && (!viejo || verViejo);
+    return el('div', { class: 'card frame', style: 'padding:10px' },
+      el('div', { class: 'shot' }, el('span', { class: 'tagl' }, String(i + 1).padStart(2, '0') + ' · ' + (e.dur || 5) + 's'), ...(mostrarClip ? media(e.clip, 'video') : media(e.frame, 'img', 'Sin cuadro')), viejo && !verViejo ? el('span', { class: 'tagr', style: 'background:var(--tally);color:#1a1300' }, 'cuadro nuevo') : estadoTag(e.clip)),
+      viejo ? el('div', { class: 'falla', style: 'background:color-mix(in srgb,var(--tally) 14%,transparent);border-color:color-mix(in srgb,var(--tally) 45%,var(--line))' },
+        el('b', null, 'Cambiaste el cuadro. El clip que tienes es del cuadro anterior: dale "Reanimar" y se anima el cuadro nuevo.'),
+        el('button', { class: 'btn sm ghost', style: 'align-self:flex-start', onclick: () => { S.verViejo = Object.assign({}, S.verViejo, { [e.id]: !verViejo }); render(); } }, verViejo ? 'Ver el cuadro nuevo' : 'Ver el clip anterior')) : null,
+      falla(e.clip),
+      el('b', null, e.titulo || ''),
+      el('label', null, 'Prompt de video (inglés)', el('textarea', { class: 'code', id: 'pv-' + e.id, rows: 7, value: e.prompt_video || '', placeholder: 'REFS… SHOT… ACT… LOCK…', onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).prompt_video = ev.target.value; }) })),
+      el('div', { class: 'grid2', style: 'grid-template-columns:1fr 1fr' },
+        el('label', null, 'Segundos', el('input', { type: 'number', id: 'du-' + e.id, min: 3, max: 15, value: e.dur || 5, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).dur = Number(ev.target.value); }) })),
+        el('label', null, 'Modelo', sm)),
+      i < p.escenas.length - 1 ? el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink);gap:6px' }, el('input', { type: 'checkbox', style: 'width:auto', checked: !!e.transicion, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).transicion = ev.target.checked; }) }), 'Transición al siguiente cuadro') : null,
+      el('div', { class: 'row' }, btn(viejo ? 'Reanimar con el cuadro nuevo' : e.clip ? 'Reanimar' : 'Animar', 'clip-' + e.id, () => generarClip(p.id, e.id), 'btn sm pri', { disabled: !(e.frame && e.frame.assetId) }),
+        e.clip && e.clip.assetId ? el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink)' }, el('input', { type: 'checkbox', style: 'width:auto', checked: e.aprobadoClip, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).aprobadoClip = ev.target.checked; }) }), 'Aprobado') : null,
+        e.clip && e.clip.usd ? el('span', { class: 'mono muted' }, '≈' + fmtUSD(e.clip.usd)) : null,
+        e.clip && e.clip.assetId ? el('button', { class: 'btn sm ghost', onclick: () => guardarArchivo(`${p.nombre} - toma ${i + 1}.mp4`, e.clip.assetId) }, 'Descargar') : null));
+  })));
+  out.append(el('div', { class: 'row' }, el('button', { class: 'btn pri', onclick: () => { S.tab = 'entrega'; render(); } }, 'Siguiente: montaje →')));
+  return out;
+}
+
+// ---- 5 Voz ----
+function vistaVoz(p) {
+  const sv = el('select', { id: 'voz-voice', onchange: ev => mutar(p.id, x => { x.voz.voice = ev.target.value; }) }, VOCES.map(([id, n]) => el('option', { value: id }, n)));
+  sv.value = p.voz.voice;
+  const palabras = String(p.voz.texto || '').split(/\s+/).filter(Boolean).length;
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+    el('h3', null, 'Voz en off (ElevenLabs vía KIE)'),
+    el('p', { class: 'note' }, 'Opcional. Si los personajes hablan dentro de los clips, puedes saltarte esta etapa. Las voces son de ElevenLabs y hablan español con el modelo multilingüe.'),
+    el('label', null, `Texto (${palabras} palabras ≈ ${Math.round(palabras / 2.6)} s)`, el('textarea', { id: 'voz-texto', rows: 5, value: p.voz.texto || '', onchange: ev => mutar(p.id, x => { x.voz.texto = ev.target.value; }) })),
+    el('div', { class: 'grid2' }, el('label', null, 'Voz', sv), el('label', null, 'Velocidad', el('input', { id: 'voz-speed', type: 'number', step: '0.05', min: 0.7, max: 1.2, value: p.voz.speed || 1, onchange: ev => mutar(p.id, x => { x.voz.speed = Number(ev.target.value); }) }))),
+    el('div', { class: 'row' }, btn(p.voz.audio ? 'Regenerar voz' : 'Generar voz', 'voz', () => generarVoz(p.id), 'btn pri'), estadoTag(p.voz.audio)),
+    p.voz.audio && p.voz.audio.assetId ? el('audio', { src: blobUrl(p.voz.audio.assetId), controls: true, style: 'width:100%' }) : null,
+    p.voz.audio && p.voz.audio.estado === 'error' ? el('p', { style: 'color:var(--rec)' }, p.voz.audio.error) : null);
+}
+
+// ---- 6 Entrega ----
+function hojaEdicion(p) {
+  const L = [];
+  L.push(`HOJA DE EDICIÓN · ${p.nombre}`, `Marca: ${marcaDe(p.marca).nombre} · Formato: ${FORMATOS[p.formato].nombre} · Estructura: ${ESTRUCTURAS[p.estructura].nombre}`, '');
+  for (const b of p.guion.beats) {
+    const esc = p.escenas.find(e => e.beat_id === b.id);
+    L.push(`[${b.t0}-${b.t1}s] ${b.grupo ? b.grupo + ' · ' : ''}${b.momento || ''} — ${b.tipo === 'real' ? 'TOMA REAL' : 'IA' + (esc ? ' (clip ' + (p.escenas.indexOf(esc) + 1) + ')' : '')}`);
+    if (b.escena) L.push(`  Se ve: ${b.escena}`);
+    if (b.vo) L.push(`  Voz: ${b.vo}`);
+    if (b.texto) L.push(`  Texto en pantalla: ${b.texto}`);
+    L.push('');
+  }
+  L.push('Subtítulos, textos, música y CTA final los agrega el editor. El crudo no lleva textos.');
+  return L.join('\n');
+}
+async function guardarArchivo(nombre, assetId, texto) {
+  if (!S.downloads) { toast('Las descargas no están disponibles en esta vista.'); return; }
+  const data = texto != null ? texto : await (await fetch(blobUrl(assetId))).blob();
+  try { await S.downloads.save({ filename: nombre, data }); } catch (e) { if (e && e.code !== 'cancelled' && e.code !== 'declined') toast('No se pudo descargar: ' + (e.message || e.code)); }
+}
+// ---- 5 Montaje (editor de hook) ----
+function clipsMontaje(p) {
+  const conClip = p.escenas.filter(e => e.clip && e.clip.estado === 'listo' && e.clip.assetId);
+  const prev = (p.montaje && p.montaje.clips) || (p.entrega && p.entrega.orden || []).map(id => ({ id, on: true }));
+  const lista = prev.filter(c => conClip.some(e => e.id === c.id)).map(c => Object.assign({ on: true, desde: 0, hasta: 0 }, c));
+  for (const e of conClip) if (!lista.some(c => c.id === e.id)) lista.push({ id: e.id, on: true, desde: 0, hasta: 0 });
+  return lista.map(c => Object.assign(c, { esc: p.escenas.find(e => e.id === c.id) }));
+}
+function durClip(c) { return Number(c.esc.clip.durReal || c.esc.clip.dur || c.esc.dur || 5); }
+function tramo(c) { const D = durClip(c); const a = Math.max(0, Math.min(D, Number(c.desde) || 0)); const b = Number(c.hasta) > a ? Math.min(D, Number(c.hasta)) : D; return { a, b, d: Math.max(0, b - a) }; }
+function guardarMontaje(p, fn) {
+  return mutar(p.id, x => {
+    const lista = clipsMontaje(x).map(({ esc, ...c }) => c);
+    x.montaje = Object.assign({ audio: (x.entrega && x.entrega.audio) || 'mantener' }, x.montaje || {}, { clips: lista });
+    fn(x.montaje);
+    x.montaje.clips = x.montaje.clips.map(c => ({ id: c.id, on: !!c.on, desde: Math.round((Number(c.desde) || 0) * 10) / 10, hasta: Math.round((Number(c.hasta) || 0) * 10) / 10 }));
+  });
+}
+const fmtS = n => (Math.round(n * 10) / 10).toFixed(1) + ' s';
+let reproductor = null;
+function verSecuencia(p, video, etiqueta) {
+  const seq = clipsMontaje(p).filter(c => c.on).map(c => Object.assign(tramo(c), { src: blobUrl(c.esc.clip.assetId), titulo: c.esc.titulo }));
+  if (!seq.length) { toast('Activa al menos una toma.'); return; }
+  if (reproductor) reproductor.parar();
+  let i = 0, vivo = true;
+  const cargar = () => {
+    const t = seq[i]; etiqueta.textContent = `Toma ${i + 1} de ${seq.length} · ${t.titulo}`;
+    video.src = t.src; video.muted = (p.montaje && p.montaje.audio) === 'quitar';
+    video.onloadedmetadata = () => { video.currentTime = t.a; video.play().catch(() => {}); };
+  };
+  video.ontimeupdate = () => { if (!vivo) return; if (video.currentTime >= seq[i].b - 0.04) { if (i < seq.length - 1) { i++; cargar(); } else { video.pause(); etiqueta.textContent = 'Fin de la secuencia'; vivo = false; } } };
+  video.onended = () => { if (vivo && i < seq.length - 1) { i++; cargar(); } };
+  reproductor = { parar: () => { vivo = false; video.pause(); } };
+  cargar();
+}
+function vistaEntrega(p) {
+  const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  const clips = clipsMontaje(p);
+  const m = p.montaje || {};
+  if (!clips.length) { out.append(el('div', { class: 'card empty' }, el('p', null, 'Todavía no hay clips listos. Anima las escenas y aquí las juntas.'))); return out; }
+  const activos = clips.filter(c => c.on);
+  const total = activos.reduce((s, c) => s + tramo(c).d, 0);
+  const sa = el('select', { id: 'mon-audio', onchange: ev => guardarMontaje(p, mm => { mm.audio = ev.target.value; }) }, el('option', { value: 'mantener' }, 'Con el sonido de los clips'), el('option', { value: 'quitar' }, 'Sin sonido (solo imagen)'));
+  sa.value = m.audio || 'mantener';
+  // Vista previa de la secuencia
+  const pv = el('video', { playsinline: true, controls: true, preload: 'metadata' });
+  const pvTxt = el('span', { class: 'mono muted' }, 'Dale "Ver secuencia" para revisar los cortes');
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Montaje del hook'), el('span', { class: 'pill' }, `${activos.length} tomas · ${fmtS(total)}`)),
+    el('p', { class: 'note' }, 'Ordena las tomas, recorta el inicio y el final de cada una y revisa la secuencia. Si una toma se encima con la siguiente (pasa con "transición"), recorta el final de esa o el inicio de la otra. Al final exporta un solo MP4 crudo, sin textos ni voz, para terminarlo en CapCut.'),
+    el('div', { class: 'montaje-top' },
+      el('div', { class: 'shot', style: 'padding:0;width:220px;flex:none' }, pv),
+      el('div', { style: 'display:flex;flex-direction:column;gap:10px;flex:1;min-width:220px' },
+        pvTxt,
+        el('div', { class: 'row' }, el('button', { class: 'btn', onclick: () => verSecuencia(p, pv, pvTxt) }, '▶ Ver secuencia'), el('button', { class: 'btn ghost', onclick: () => { if (reproductor) reproductor.parar(); } }, 'Pausa')),
+        el('label', null, 'Sonido del hook', sa),
+        btn(`Exportar hook (${fmtS(total)})`, 'unir', async () => {
+          if (!activos.length) throw new Error('Activa al menos una toma.');
+          const urls = [], cortes = [];
+          for (const c of activos) {
+            const e = c.esc;
+            if (!e.clip.kieUrl || Date.now() - (e.clip.kieAt || 0) > 13 * 24 * 3600e3) throw new Error(`La toma "${e.titulo}" ya no está en KIE (más de 13 días). Reanímala.`);
+            const t = tramo(c); urls.push(e.clip.kieUrl); cortes.push({ desde: t.a, hasta: t.b < durClip(c) - 0.05 ? t.b : 0 });
+          }
+          const hd = S.ajustes.resVid === '1080p';
+          const r = await kie('unir_clips', { urls, cortes, ancho: hd ? 1080 : 720, alto: hd ? 1920 : 1280, fps: 30, audio: m.audio || 'mantener', nombre: p.nombre });
+          const assetId = r.id || await traerAAsset(r.url, 'video/mp4');
+          await guardarMontaje(p, mm => { Object.assign(mm, { assetId, duracion: r.duracion, fecha: Date.now() }); });
+          toast('Hook listo: ' + r.duracion + ' s');
+        }, 'btn pri'),
+        m.assetId ? el('div', { class: 'falla', style: 'background:color-mix(in srgb,var(--ok) 10%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,var(--line))' },
+          el('b', null, `Hook exportado · ${m.duracion || ''} s`),
+          el('div', { class: 'row' }, el('button', { class: 'btn pri sm', onclick: () => guardarArchivo(`${p.nombre} - hook.mp4`, m.assetId) }, 'Descargar hook'),
+            el('button', { class: 'btn sm ghost', onclick: () => { if (reproductor) reproductor.parar(); pv.onended = pv.ontimeupdate = null; pv.src = blobUrl(m.assetId); pv.muted = false; pvTxt.textContent = 'Hook exportado'; pv.play().catch(() => {}); } }, 'Ver el exportado'))) : null))));
+  // Línea de tiempo
+  const mover = (i, d) => guardarMontaje(p, mm => { const o = mm.clips; const j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; });
+  out.append(el('div', { class: 'timeline' }, clips.map((c, i) => {
+    const e = c.esc; const D = durClip(c); const t = tramo(c);
+    const v = el('video', { src: blobUrl(e.clip.assetId), playsinline: true, controls: true, preload: 'metadata' });
+    const lbl = el('span', { class: 'mono' }, `${fmtS(t.a)} → ${fmtS(t.b)} · usa ${fmtS(t.d)}`);
+    const barra = el('div', { class: 'trimbar' }, el('i', { style: `left:${(t.a / D) * 100}%;width:${(t.d / D) * 100}%` }));
+    const rA = el('input', { type: 'range', min: 0, max: D, step: 0.1, value: t.a, 'aria-label': 'Inicio de la toma ' + (i + 1) });
+    const rB = el('input', { type: 'range', min: 0, max: D, step: 0.1, value: t.b, 'aria-label': 'Fin de la toma ' + (i + 1) });
+    const pinta = () => { const a = Number(rA.value), b = Number(rB.value); lbl.textContent = `${fmtS(a)} → ${fmtS(b)} · usa ${fmtS(Math.max(0, b - a))}`; barra.firstChild.style.left = (a / D) * 100 + '%'; barra.firstChild.style.width = (Math.max(0, b - a) / D) * 100 + '%'; };
+    rA.addEventListener('input', () => { if (Number(rA.value) > Number(rB.value) - 0.3) rA.value = Number(rB.value) - 0.3; v.currentTime = Number(rA.value); pinta(); });
+    rB.addEventListener('input', () => { if (Number(rB.value) < Number(rA.value) + 0.3) rB.value = Number(rA.value) + 0.3; v.currentTime = Number(rB.value); pinta(); });
+    const fija = () => guardarMontaje(p, mm => { const k = mm.clips.find(z => z.id === c.id); k.desde = Number(rA.value); k.hasta = Number(rB.value) >= D - 0.05 ? 0 : Number(rB.value); });
+    rA.addEventListener('change', fija); rB.addEventListener('change', fija);
+    v.addEventListener('loadedmetadata', () => { if (v.duration && Math.abs(v.duration - D) > 0.15 && Math.abs((e.clip.durReal || 0) - v.duration) > 0.05) mutar(p.id, x => { const q = x.escenas.find(z => z.id === e.id); if (q && q.clip) q.clip.durReal = Math.round(v.duration * 100) / 100; }); });
+    return el('div', { class: 'card tl' + (c.on ? '' : ' off') },
+      el('div', { class: 'row', style: 'gap:6px' }, el('b', { style: 'flex:1;min-width:0' }, `${i + 1}. ${e.titulo || ''}`),
+        el('button', { class: 'btn sm ghost', 'aria-label': 'Mover antes', onclick: () => mover(i, -1), disabled: i === 0 || undefined }, '←'),
+        el('button', { class: 'btn sm ghost', 'aria-label': 'Mover después', onclick: () => mover(i, 1), disabled: i === clips.length - 1 || undefined }, '→')),
+      el('div', { class: 'shot', style: 'padding:0' }, v),
+      clipViejo(e) ? el('small', { style: 'color:var(--warn)' }, 'Este clip es del cuadro anterior. Reanímalo en Animación si quieres el nuevo.') : null,
+      barra, lbl,
+      el('label', null, 'Inicio', rA),
+      el('label', null, 'Final', rB),
+      el('div', { class: 'row', style: 'gap:6px' },
+        el('button', { class: 'btn sm', onclick: () => { rA.value = Math.min(v.currentTime, Number(rB.value) - 0.3).toFixed(1); pinta(); fija(); } }, 'Inicio aquí'),
+        el('button', { class: 'btn sm', onclick: () => { rB.value = Math.max(v.currentTime, Number(rA.value) + 0.3).toFixed(1); pinta(); fija(); } }, 'Final aquí'),
+        el('button', { class: 'btn sm ghost', onclick: () => guardarMontaje(p, mm => { const k = mm.clips.find(z => z.id === c.id); k.desde = 0; k.hasta = 0; }) }, 'Sin recorte')),
+      el('div', { class: 'row', style: 'gap:6px' },
+        el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink);gap:6px;flex:1' }, el('input', { type: 'checkbox', style: 'width:auto', checked: c.on, onchange: ev => guardarMontaje(p, mm => { mm.clips.find(z => z.id === c.id).on = ev.target.checked; }) }), 'Usar esta toma'),
+        el('button', { class: 'btn sm ghost', onclick: () => guardarArchivo(`${p.nombre} - toma ${i + 1}.mp4`, e.clip.assetId) }, 'Descargar')));
+  })));
+  const hoja = hojaEdicion(p);
+  out.append(el('details', { class: 'card' }, el('summary', null, 'Hoja de edición para CapCut (textos en pantalla y guion)'),
+    el('div', { class: 'row', style: 'margin:10px 0' },
+      el('button', { class: 'btn sm', onclick: async () => { try { await navigator.clipboard.writeText(hoja); toast('Hoja copiada'); } catch { toast('Selecciona el texto y cópialo.'); } } }, 'Copiar'),
+      el('button', { class: 'btn sm', onclick: () => guardarArchivo(`${p.nombre} - hoja de edicion.txt`, null, hoja) }, 'Descargar .txt')),
+    el('pre', { class: 'sheet' }, hoja)));
+  return out;
+}
+
+// ---- Revisión ----
+function vistaRevision() {
+  const r = S.revision;
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px;border-left:4px solid ' + (r.veredicto === 'listo' ? 'var(--ok)' : 'var(--warn)') },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, `Revisor · ${r.etapa}: ${r.veredicto === 'listo' ? 'listo para seguir' : 'corregir antes de seguir'}`), el('button', { class: 'btn sm ghost', onclick: () => { S.revision = null; render(); } }, 'Cerrar')),
+    el('p', null, r.resumen || ''),
+    el('ol', { class: 'review' }, (r.problemas || []).map(x => el('li', null, el('b', null, x.donde + ': '), x.problema, el('br'), el('span', { class: 'muted' }, 'Arreglo: ' + x.arreglo)))));
+}
+
+// ---- Ajustes ----
+function vistaAjustes() {
+  const si = el('select', { id: 'aj-img', onchange: ev => { S.ajustes.modeloImg = ev.target.value; saveAjustes(); } }, Object.entries(MODELOS_IMG).map(([k, v]) => el('option', { value: k }, `${v.nombre} · ≈${fmtUSD(v.usd)}`))); si.value = S.ajustes.modeloImg;
+  const ri = el('select', { id: 'aj-resimg', onchange: ev => { S.ajustes.resImg = ev.target.value; saveAjustes(); } }, ['1K', '2K', '4K'].map(x => el('option', { value: x }, x))); ri.value = S.ajustes.resImg;
+  const rv = el('select', { id: 'aj-resvid', onchange: ev => { S.ajustes.resVid = ev.target.value; saveAjustes(); } }, ['720p', '1080p'].map(x => el('option', { value: x }, x))); rv.value = S.ajustes.resVid;
+  return el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
+    el('div', { class: 'row' }, el('h1', { style: 'flex:1' }, 'Ajustes'), el('button', { class: 'btn', onclick: () => { S.showAjustes = false; render(); } }, '← Volver')),
+    el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+      el('h3', null, 'Tu API key de KIE'),
+      el('p', { class: 'note' }, 'Se guarda en tu cuenta de AdDissector (la usan el Estudio y el Clonador). Si ya la guardaste en el Clonador, no tienes que pegarla.'),
+      cajaLlave(false),
+      el('div', { class: 'row' }, el('button', { class: 'btn', onclick: refrescarCreditos }, 'Probar conexión'), el('span', { class: 'mono muted' }, S.kie.estado === 'ok' ? 'Conectado' : S.kie.estado === 'error' ? errMsg(S.kie.error) : 'Probando…'))),
+    el('div', { class: 'card grid2' }, el('label', null, 'Modelo de imagen', si), el('label', null, 'Resolución de imagen', ri), el('label', null, 'Resolución de video', rv)),
+    vistaImportar2(),
+    vistaEspacio(),
+    el('p', { class: 'note' }, 'Precios aproximados "desde" de kie.ai/pricing (dic 2026). El costo real de cada tarea se ve en kie.ai/logs.'));
+}
+
+// ================= Importar desde claude.ai =================
+async function importarRespaldo(file) {
+  if (!file) return;
+  S.importando = 'Subiendo el respaldo…'; render();
+  try {
+    const up = await S.assets.upload(file, { type: 'application/json' });
+    S.importando = 'Guardando proyectos…'; render();
+    const r = await fetch('/api/estudio/importar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: 'estudio/' + up.id }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'No se pudo importar');
+    let ok = 0, fallas = 0; const total = d.pendientes.length;
+    const cola = [...d.pendientes];
+    const trabajador = async () => { while (cola.length) { const p = cola.shift(); S.importando = `Trayendo archivos de KIE: ${ok + fallas + 1} de ${total}…`; render();
+      try { const x = await (await fetch('/api/estudio/importar-asset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) })).json(); if (x.ok) ok++; else fallas++; } catch { fallas++; } } };
+    await Promise.all([trabajador(), trabajador(), trabajador(), trabajador()]);
+    toast(`Importado: ${d.docs} documentos, ${d.archivos + ok} archivos${fallas ? ` (${fallas} ya no estaban en KIE)` : ''}.`, 10000);
+  } catch (e) { toast('No se pudo importar: ' + (e.message || e)); }
+  S.importando = null; S.espacio = null; render();
+}
+function vistaImportar2() {
+  const fi = el('input', { type: 'file', accept: '.json,application/json', style: 'display:none', onchange: ev => importarRespaldo(ev.target.files[0]) });
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('h3', null, 'Traer tus proyectos de claude.ai'),
+    el('p', { class: 'note' }, 'En el Estudio viejo (claude.ai) ve a Ajustes → "Exportar a AdDissector". Sube aquí el archivo que te descarga. Trae proyectos, marcas, personajes, cuadros y clips con sus mismos nombres.'),
+    el('div', { class: 'row' }, fi, el('button', { class: 'btn pri', disabled: S.importando ? true : undefined, onclick: () => fi.click() }, S.importando || 'Subir respaldo')));
+}
+
+// ================= Espacio de archivos =================
+// El estudio tiene 1 GB. Las imágenes nuevas ya se guardan comprimidas; esto
+// libera lo viejo: borra archivos que ningún proyecto usa y pasa a JPEG los PNG pesados.
+const mb = (b) => (b / 1048576).toFixed(0) + ' MB';
+async function cargarEspacio() {
+  if (!S.assets) return null;
+  const r = await S.assets.list();
+  S.espacio = { usados: r.usage && (r.usage.bytes ?? r.usage.usedBytes), max: r.usage && (r.usage.maxBytes ?? r.usage.max_bytes ?? 1073741824), lista: r.assets || [] };
+  pintarEspacio(); return S.espacio;
+}
+function referenciados() {
+  const txt = JSON.stringify([...S.proyectos.values()]) + JSON.stringify([...S.marcas.values()]) + JSON.stringify([...S.docs.values()]);
+  return txt;
+}
+function pintarEspacio() {
+  const c = document.querySelector('#chipEspacio'); const e = S.espacio;
+  if (!c || !e || !e.max) return;
+  const pct = Math.round((e.usados / e.max) * 100);
+  c.textContent = 'Archivos: ' + mb(e.usados);
+  c.className = 'chip ok';
+}
+async function liberarEspacio() {
+  if (!S.assets) { toast('No tienes permiso para manejar archivos aquí.'); return; }
+  if (S.liberando) return;
+  if (!S.confirmarLiberar) { S.confirmarLiberar = true; render(); setTimeout(() => { S.confirmarLiberar = false; render(); }, 8000); return; }
+  S.confirmarLiberar = false;
+  S.liberando = true; render();
+  let borrados = 0, comprimidos = 0, antes = 0;
+  try {
+    await Promise.all([...writeQ.values()]).catch(() => {});
+    const e = await cargarEspacio(); antes = e.usados;
+    const ref = referenciados();
+    const reciente = (a) => { const t = Date.parse(a.createdAt || a.created_at || ''); return isFinite(t) && Date.now() - t < 600000; };
+    // 1) Archivos huérfanos (regeneraciones viejas, proyectos borrados).
+    for (const a of e.lista) {
+      const id = a.id || a.opaque_id;
+      if (!id || ref.includes(id) || reciente(a)) continue;
+      try { await S.assets.delete(id); borrados++; } catch (x) { /* sigue */ }
+    }
+    // 2) PNG pesados que sí se usan: JPEG nuevo y se actualizan los proyectos que lo usan.
+    for (const a of e.lista) {
+      const id = a.id || a.opaque_id; const size = a.sizeBytes ?? a.size_bytes ?? 0; const ct = a.contentType || a.content_type || '';
+      if (!id || !/png/.test(ct) || size < 1500000) continue;
+      const enProyectos = [...S.proyectos.values()].filter(p => JSON.stringify(p).includes(id));
+      const enMarcas = (JSON.stringify([...S.marcas.values()]) + JSON.stringify([...S.docs.values()])).includes(id);
+      if (!enProyectos.length || enMarcas) continue;
+      try {
+        const b = await (await fetch(blobUrl(id))).blob();
+        const j = await compressImage(b, 2048, 0.9);
+        const up = await S.assets.upload(j, { type: 'image/jpeg' });
+        for (const p of enProyectos) {
+          await mutar(p.id, x => { const n = JSON.parse(JSON.stringify(x).split(id).join(up.id)); Object.assign(x, n); });
+        }
+        await S.assets.delete(id); comprimidos++;
+        if (comprimidos % 5 === 0) toast('Comprimidas ' + comprimidos + ' imágenes…', 2000);
+      } catch (x) { /* sigue con la siguiente */ }
+    }
+    const d = await cargarEspacio();
+    toast('Listo: ' + borrados + ' archivos sin uso borrados y ' + comprimidos + ' imágenes comprimidas. Liberaste ' + mb(Math.max(0, antes - d.usados)) + '.', 9000);
+  } catch (x) { toast('No se pudo terminar: ' + (x.message || x.code || x)); }
+  S.liberando = false; render();
+}
+function vistaEspacio() {
+  const e = S.espacio;
+  if (!e && S.assets) cargarEspacio().then(render).catch(() => {});
+  const pct = e && e.max ? Math.round((e.usados / e.max) * 100) : null;
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('h3', null, 'Espacio de archivos'),
+    el('p', { class: 'note' }, pct == null ? 'Revisando…' : 'Usas ' + mb(e.usados) + ' en tu Supabase. Ya no hay límite de 1 GB; las imágenes se guardan en JPEG.'),
+    el('div', { class: 'row' },
+      el('button', { class: 'btn pri', disabled: S.liberando || undefined, onclick: liberarEspacio }, S.liberando ? 'Liberando… no cierres esta pestaña' : S.confirmarLiberar ? 'Toca otra vez para confirmar' : 'Liberar espacio'),
+      el('span', { class: 'note' }, 'Borra lo que ningún proyecto usa y comprime los PNG viejos.')));
+}
+
+// ================= Arranque =================
+$('#btnNuevo').addEventListener('click', crearProyecto);
+$('#btnAjustes').addEventListener('click', () => { S.showAjustes = !S.showAjustes; render(); });
+render(); pintarChips();
+$('#chipEspacio').addEventListener('click', () => { S.showAjustes = true; render(); });
+
+(async () => {
+  const [db, mcp, sample, assets, downloads] = await Promise.all(['db', 'mcp', 'sample', 'assets', 'downloads'].map(n => window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null)));
+  Object.assign(S, { db, mcp, sample, assets, downloads });
+  if (assets) cargarEspacio().catch(() => {});
+  S.agentes = sample ? 'ok' : 'no'; pintarChips();
+  if (db) {
+    const t = setTimeout(() => { if (!S.proyectos.size) { $('#lista').replaceChildren(el('p', { class: 'muted', style: 'padding:8px;font-size:13px' }, 'No se pudieron cargar los proyectos. Recarga la página.')); } }, 10000);
+    db.collection('marcas').onSnapshot(snap => { for (const ch of snap.docChanges()) { if (ch.type === 'removed') S.marcas.delete(ch.doc.id); else S.marcas.set(ch.doc.id, ch.doc.data()); } render(); }, () => {});
+    db.collection('marcas_docs').onSnapshot(snap => { for (const ch of snap.docChanges()) { if (ch.type === 'removed') S.docs.delete(ch.doc.id); else S.docs.set(ch.doc.id, Object.assign({ id: ch.doc.id }, ch.doc.data())); } render(); }, () => {});
+    db.collection('proyectos').onSnapshot(snap => {
+      clearTimeout(t);
+      for (const ch of snap.docChanges()) {
+        const d = ch.doc.data(); const id = ch.doc.id;
+        if (ch.type === 'removed') { S.proyectos.delete(id); continue; }
+        if (d && !(writeQ.has(id) && (S.proyectos.get(id) || {}).actualizado > (d.actualizado || 0))) S.proyectos.set(id, Object.assign({ id }, d));
+      }
+      if (!S.actual && S.proyectos.size) S.actual = ([...S.proyectos.values()].filter(p => S.marcaActiva === '*' || p.marca === S.marcaActiva).sort((a, b) => (b.actualizado || 0) - (a.actualizado || 0))[0] || {}).id || null;
+      render();
+    }, err => { clearTimeout(t); toast('Error al leer proyectos: ' + (err.message || err.code)); });
+  } else {
+    $('#lista').replaceChildren(el('p', { class: 'muted', style: 'padding:8px;font-size:13px' }, 'Inicia sesión en AdDissector para guardar tus proyectos.'));
+  }
+  if (mcp && getKey()) refrescarCreditos(); else if (mcp) { S.kie = { estado: 'error', error: { code: 'sin_llave' } }; pintarChips(); render(); } else { S.kie = { estado: 'error', error: { code: 'capability_disabled', message: 'No se pudo conectar con el servidor. Recarga la página.' } }; pintarChips(); render(); }
+  setInterval(revisarTareas, 7000);
+  // Solo actualiza el reloj de las etiquetas, sin repintar (no corta videos que estés viendo)
+  setInterval(() => { document.querySelectorAll('[data-inicio]').forEach(n => { n.textContent = 'generando · ' + hace(Number(n.dataset.inicio)); }); }, 5000);
+})();
+})();
+</script>
+
+</body></html>
