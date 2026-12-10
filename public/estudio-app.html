@@ -222,7 +222,10 @@ details summary{cursor:pointer;font-weight:600}
     async list() { const r = await fetch('/api/estudio/assets'); if (!r.ok) await err(r); return r.json(); },
     async delete(id) { const r = await fetch('/api/estudio/assets?id=' + encodeURIComponent(id), { method: 'DELETE' }); if (!r.ok) await err(r); return r.json(); },
   };
-  const mcp = { async callTool(_server, tool, input) { return post('/api/estudio/kie', { tool, input }); } };
+  const mcp = { async callTool(_server, tool, input) {
+    let marca = null; try { const pr = S.proyectos.get(S.actual); marca = pr && pr.marca; } catch {}
+    return post('/api/estudio/kie', { tool, input: Object.assign({}, input, { _marca: marca }) });
+  } };
   const aDataUrl = (b) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); });
   const sample = {
     async json(prompt, opts) {
@@ -274,14 +277,14 @@ const MARCAS = {
 };
 
 const FORMATOS = {
-  hibrido: { nombre: 'Híbrido: IA + toma real', estilo: 'photorealistic vertical smartphone footage, iPhone 15 Pro main camera 24mm, natural daylight, authentic everyday Mexican locations, real skin texture and pores, slight handheld micro-shake, no beauty filter', uso: 'Hook e historia con IA realista, producto con tomas reales. Ideal Feel Ink.' },
+  hibrido: { nombre: 'Híbrido: IA + toma real', estilo: 'photorealistic vertical handheld documentary footage, 24mm lens look, natural daylight, authentic everyday Mexican locations, real skin texture and pores, slight handheld micro-shake, no beauty filter, the camera itself is never visible', uso: 'Hook e historia con IA realista, producto con tomas reales. Ideal Feel Ink.' },
   drama: { nombre: 'Drama realista (telenovela IA)', estilo: 'photorealistic cinematic drama, shot on ARRI Alexa with 35mm and 50mm lenses, f/2.0 shallow depth of field, motivated practical lighting 3200K interiors, natural skin texture, soap-opera blocking, actors look like real Mexican people', uso: 'Historia larga con conflicto, giro, ayudante y pago. Sin marca en el primer minuto.' },
   pixar: { nombre: 'Animación 3D estilo Pixar', estilo: 'stylized 3D animated feature film look, soft global illumination, subsurface scattering skin, large expressive eyes, rounded appealing proportions, rich saturated color, 50mm shallow depth of field', uso: 'Personaje carismático, tono cómplice o aspiracional.' },
   clay: { nombre: 'Clay motion (plastilina)', estilo: 'stop-motion claymation, handmade plasticine characters with visible fingerprints and tool marks, miniature practical sets made of clay and cardboard, warm practical lighting 3000K, slight stop-motion texture', uso: 'Humor, metáforas visuales, historias cortas con personaje.' },
   explicativo: { nombre: 'Explicativo simple 2D', estilo: 'clean flat 2D explainer illustration, minimal geometric shapes, off-white background #F7F6F3, one accent color, thick rounded dark outlines, generous negative space, simple friendly characters, no gradients', uso: 'Explicar mecanismo u objeciones en pasos muy simples.' },
   wireframe: { nombre: 'Wireframe / rayos X', estilo: 'glowing wireframe 3D animation, thin cyan-white lines on deep navy background #0B1530, technical x-ray diagram look, subtle bloom, orbiting camera', uso: 'Mostrar lo que no se ve: causa raíz, mecanismo.' },
   azul3d: { nombre: '3D fondo azul (estilo Zack D.)', estilo: 'hyper-detailed 3D render on a seamless saturated blue studio background #1F6FEB, soft top key light, realistic props, single continuous camera move, clean and calm', uso: 'Explicativo curioso con una sola toma continua.' },
-  ugc: { nombre: 'UGC con IA (selfie)', estilo: 'handheld iPhone front camera selfie video look, natural window light, authentic imperfect framing, person talks to camera, casual Mexican home or street', uso: 'Testimonio o reacción hablando a cámara.' },
+  ugc: { nombre: 'UGC con IA (selfie)', estilo: 'close eye-level shot filmed at arm\'s length (the phone is never visible), natural window light, authentic imperfect framing, person talks to camera, casual Mexican home or street', uso: 'Testimonio o reacción hablando a cámara.' },
 };
 
 const ESTRUCTURAS = {
@@ -744,7 +747,20 @@ async function agente(nombre, prompt, opts = {}) {
   try { return await S.sample.json(prompt, Object.assign({ modelTier: 'complex' }, opts)); }
   finally { S.busy.delete(nombre); render(); }
 }
-const REGLAS_ADS = `Eres parte del equipo creativo interno de EcomGenius. Todo es 100% para anuncios de Meta/TikTok en formato vertical 9:16. Reglas: el hook se entiende sin sonido en 0-3 s; cada 2-4 s pasa algo nuevo; el CTA es visible y fuerte; nada de promesas que la marca no puede cumplir; español mexicano coloquial en todo lo que se dice o se lee; números en vez de adjetivos.`;
+const REGLAS_ADS = `Eres parte del equipo creativo interno de EcomGenius. Todo es 100% para anuncios de Meta/TikTok en formato vertical 9:16; nada es orgánico.
+DOCTRINA DE ANUNCIO:
+- El hook manda: los primeros 0-3 s deciden todo. Debe entenderse SIN sonido, con una imagen que interrumpa el scroll (algo raro, una emoción fuerte, el dolor visible) y que el avatar diga "ese soy yo".
+- Una sola idea por anuncio. Cada 2-4 s pasa algo nuevo y cada toma DEMUESTRA lo que dice la voz en ese momento (si la voz dice "hinchazón", la imagen muestra hinchazón).
+- Coherencia: mismo personaje, misma ropa y mismo lugar mientras la historia no cambie de escena; la historia avanza en orden lógico.
+- Casting: los personajes se ven como el avatar, ligeramente exagerados en el rasgo que vende (más hinchada al despertar, panza más notoria), siempre creíbles y amables, gente normal mexicana, no modelos.
+- El CTA es visible y fuerte; la prueba de producto (empaque, piel real, tatuaje real) va con toma real o con la foto de referencia exacta.
+- Nada de promesas que la marca no puede cumplir; en salud nada de antes/después del cuerpo ni lesiones.
+- Español mexicano coloquial en todo lo que se dice o se lee; números en vez de adjetivos.
+REGLAS DE PROMPT DE IMAGEN/VIDEO (en inglés):
+- Prohibido escribir "iPhone", "smartphone", "selfie", "front camera", "screen", "camera app": el modelo dibuja el teléfono y su interfaz. Para tomas tipo selfie usa "close eye-level shot, filmed at arm's length, the phone is never visible".
+- Un teléfono solo aparece si es parte de la acción (lo sostiene y lo mira), nunca enmarcando la imagen.
+- Marcas en la piel, hinchazón o enrojecimiento: siempre "faint, subtle, natural", nunca "deep red", herida, moretón o sangre.
+- Nada de texto, subtítulos, logos ni marcas de agua dentro de la imagen.`;
 
 async function agCreativo(p) {
   const prompt = `${REGLAS_ADS}\n\nROL: Agente Creativo (creative strategist + guionista de hooks). Convierte la idea en 3 conceptos de anuncio distintos entre sí (ángulo, avatar o dolor diferente), aterrizados al formato y la estructura. Cada concepto se ancla en algo concreto del cerebro de marca (un ganador que itera, una frase textual de cliente, un avatar) y lo dice en "por_que". Usa el lenguaje real del cliente en el hook. Nada de lo que está en "lo que ya no funciona". Storytelling: un personaje con un deseo, un obstáculo visible en 0-3 s y un giro que paga; nada genérico.\n\n${contexto(p)}\n\nIDEA DE EDUARDO:\n${p.idea || '(sin idea; propón tú desde los dolores de la ficha)'}\n\nResponde SOLO JSON: {"conceptos":[{"titulo":"","angulo":"","avatar":"","dolor":"","hook_texto":"texto en pantalla 0-3 s","hook_visual":"qué se ve en 0-3 s","historia":"2-3 frases de cómo avanza","por_que":"por qué detendría el scroll y vendería"}]}`;
@@ -771,6 +787,7 @@ async function agDirector(p) {
       return Object.assign({ id: uid(), frame: null, clip: null, aprobadoFrame: false, aprobadoClip: false, prompt_video: '', dur: Math.max(3, Math.round((b.t1 || 5) - (b.t0 || 0))), transicion: false, modelo: '' }, e);
     });
   });
+  try { await agEditor(S.proyectos.get(p.id)); } catch (e) { toast('El editor jefe no pudo revisar: ' + (e.message || e.code)); }
 }
 async function agAnimador(p) {
   const prompt = `${REGLAS_ADS}\n\nROL: Agente Animador. Escribe el prompt de video (imagen a video) de cada escena. Cada prompt en INGLÉS con 4 bloques en este orden:\nREFS: "The first frame is the provided image: begin on it with the same pose, expression, framing, light and location." (+ si hay transición: "End on the provided last frame.")\nSHOT: tipo de toma, lente en mm, UN solo movimiento de cámara simple (o cámara fija), duración en segundos, "one continuous shot, no cuts".\nACT: qué hace el personaje segundo a segundo, emoción e intención, cómo reacciona; si habla, su línea EXACTA entre comillas en español mexicano y cómo la dice (acento mexicano, velocidad, tono).\nLOCK: "Same characters, wardrobe, lighting and location as the first frame. Absolutely no subtitles, no captions, no text on screen, no logos."\nUna acción simple por clip: los movimientos complejos deforman. Duración = duración de la escena (3-15 s).\n\n${contexto(p)}\n\nPERSONAJES:\n${JSON.stringify(p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion })))}\nESCENAS:\n${JSON.stringify(p.escenas.map(e => { const b = p.guion.beats.find(bb => bb.id === e.beat_id) || {}; return { id: e.id, titulo: e.titulo, descripcion: e.descripcion, emocion: e.emocion, vo: b.vo, dur: e.dur, transicion: e.transicion }; }))}\n\nResponde SOLO JSON: {"escenas":[{"id":"","prompt_video":"","dur":5}]}`;
@@ -814,7 +831,7 @@ async function generarHoja(pid, perId) {
   const m = S.ajustes.modeloImg;
   const urls = [];
   for (const r of refsDe(p, per.refs)) urls.push(await urlParaKie(r));
-  const prompt = `${FORMATOS[p.formato].estilo}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
+  const prompt = `${p.formato === 'ugc' || p.formato === 'hibrido' ? 'Photorealistic casting photo, real skin texture, no beauty filter' : FORMATOS[p.formato].estilo}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
   const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls, aspect_ratio: '16:9', resolution: S.ajustes.resImg, output_format: 'png' } });
   await mutar(pid, x => { const q = x.personajes.find(y => y.id === perId); q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: m, usd: MODELOS_IMG[m].usd }; });
 }
@@ -844,6 +861,7 @@ async function generarFrame(pid, escId, opts = {}) {
 async function agCorrector(pid, escId, mensaje) {
   const p = proyecto(); const idx = p.escenas.findIndex(x => x.id === escId); const e = p.escenas[idx]; if (!e) return;
   await mutar(pid, x => { const q = x.escenas.find(y => y.id === escId); q.chat = (q.chat || []).concat([{ rol: 'tu', texto: mensaje, fecha: Date.now() }]); });
+  kie('aprender_regla', { marca: p.marca, mensaje, escena: e.titulo }).then(r => { if (r && r.regla) toast('Aprendí una regla para ' + (r.alcance === 'general' ? 'todas las marcas' : 'esta marca') + ': ' + r.regla, 8000); }).catch(() => {});
   let images = [];
   try {
     const lim = S.sample && await S.sample.limits();
@@ -928,6 +946,48 @@ async function traerAAsset(url, tipo) {
   return r.id;
 }
 
+// ---- Control de calidad visual (cerebro) ----
+// Cada cuadro u hoja nueva la revisa un modelo con visión. Si falla (teléfono,
+// texto, anatomía, lesión, no coincide con la toma), se regenera sola con la
+// corrección, hasta 2 veces.
+async function qaImagen(pid, ruta, assetId, opts = {}) {
+  const p = S.proyectos.get(pid); if (!p) return;
+  const esHoja = ruta[0] === 'personajes';
+  const item = (p[ruta[0]] || []).find(y => y.id === ruta[1]); if (!item) return;
+  const hojaId = !esHoja ? ((item.personajes || []).map(id => (p.personajes.find(y => y.id === id) || {}).hoja).find(h => h && h.assetId) || {}).assetId : null;
+  const r = await kie('revisar_imagen', { assetId, hojaId, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
+  const intentos = (item.qaIntentos || 0);
+  await mutar(pid, x => setObj(x, ruta, o => { if (o.assetId === assetId) o.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas || [], intento: intentos }; }));
+  if (r.ok) { if (intentos) await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (q) q.qaIntentos = 0; }); return; }
+  if (intentos >= 2 || opts.soloRevisar) { toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Revísalo o corrígelo con el director.`, 9000); return; }
+  toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Lo regenero corregido…`, 7000);
+  await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (!q) return; q.qaIntentos = intentos + 1; const fix = ' FIX: ' + (r.correccion || r.problemas.join('; ')); const limpio = t => String(t || '').replace(/\s*FIX: [\s\S]*$/, ''); if (esHoja) q.prompt_hoja = limpio(q.prompt_hoja) + fix; else q.prompt_imagen = limpio(q.prompt_imagen) + fix; });
+  if (esHoja) await generarHoja(pid, ruta[1]); else await generarFrame(pid, ruta[1]);
+}
+async function revisarCuadrosHechos(p, corregir) {
+  const items = [...p.escenas.filter(e => e.frame && e.frame.estado === 'listo' && e.frame.assetId && !e.frame.qa).map(e => ['escenas', e.id, e.frame.assetId]),
+    ...p.personajes.filter(x => x.hoja && x.hoja.estado === 'listo' && x.hoja.assetId && !x.hoja.qa).map(x => ['personajes', x.id, x.hoja.assetId])];
+  if (!items.length) { toast('Todo lo generado ya está revisado.'); return; }
+  toast(`Revisando ${items.length} imágenes…`, 3000);
+  for (const [a, b, id] of items) { try { await qaImagen(p.id, [a, b, a === 'escenas' ? 'frame' : 'hoja'], id, { soloRevisar: !corregir }); } catch (e) { /* sigue */ } }
+  toast('Revisión terminada.', 4000);
+}
+
+// ---- Editor jefe: revisa el storyboard antes de gastar en imágenes ----
+async function agEditor(p) {
+  const beats = p.guion.beats.map(b => ({ id: b.id, t: `${b.t0}-${b.t1}s`, vo: b.vo, texto: b.texto, tipo: b.tipo }));
+  const escenas = p.escenas.map(e => ({ id: e.id, beat_id: e.beat_id, titulo: e.titulo, descripcion: e.descripcion, personajes: e.personajes, prompt_imagen: e.prompt_imagen }));
+  const personajes = p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion, prompt_hoja: x.prompt_hoja }));
+  const prompt = `${REGLAS_ADS}\n\n${contexto(p)}\n\nROL: Editor jefe. Antes de gastar en imágenes, revisa este storyboard contra la doctrina. Corrige SOLO lo que esté mal:\n1. HOOK: ¿la primera escena se entiende sin sonido y para el scroll? Si no, reescribe su prompt para que la imagen sea más fuerte.\n2. COHERENCIA: ¿cada escena muestra lo que dice la voz en ese beat? ¿Mismo personaje, ropa y lugar cuando toca?\n3. CASTING: ¿los personajes se ven como el avatar, ligeramente exagerados en el rasgo que vende? Ajusta su prompt_hoja si no.\n4. PROMPTS: quita palabras prohibidas (iPhone, smartphone, selfie, front camera, screen), lesiones ("deep red"), texto o logos.\nGUION:\n${JSON.stringify(beats)}\nPERSONAJES:\n${JSON.stringify(personajes)}\nESCENAS:\n${JSON.stringify(escenas)}\n\nResponde JSON: {"notas": "2-4 frases en español con lo que cambiaste y por qué", "escenas": [{"id": "...", "prompt_imagen": "prompt corregido en inglés", "descripcion": "opcional"}], "personajes": [{"id": "...", "prompt_hoja": "corregido"}]}. Incluye solo lo que cambies.`;
+  const r = await agente('editor', prompt);
+  await mutar(p.id, x => {
+    for (const c of (r && r.escenas) || []) { const q = x.escenas.find(y => y.id === c.id); if (q && c.prompt_imagen) { q.prompt_imagen = c.prompt_imagen; if (c.descripcion) q.descripcion = c.descripcion; } }
+    for (const c of (r && r.personajes) || []) { const q = x.personajes.find(y => y.id === c.id); if (q && c.prompt_hoja) q.prompt_hoja = c.prompt_hoja; }
+    x.notaEditor = r && r.notas ? { texto: r.notas, fecha: Date.now() } : null;
+  });
+  if (r && r.notas) toast('Editor jefe: ' + r.notas, 12000);
+}
+
 // ---- Seguimiento de tareas ----
 const enCurso = new Set();
 function objetivos(p) {
@@ -951,7 +1011,8 @@ async function revisarTareas() {
       if (st.state === 'success' && st.resultUrls && st.resultUrls[0]) {
         await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'descargando'; }));
         const assetId = await traerAAsset(st.resultUrls[0], t.tipo);
-        await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'listo'; o.assetId = assetId; o.kieUrl = st.resultUrls[0]; o.kieAt = Date.now(); o.subido = false; o.lastFrame = st.lastFrameUrl || null; o.creditos = st.creditsConsumed; }));
+        await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'listo'; o.assetId = assetId; o.kieUrl = st.resultUrls[0]; o.kieAt = Date.now(); o.subido = false; o.lastFrame = st.lastFrameUrl || null; o.creditos = st.creditsConsumed; o.qa = /^image/.test(t.tipo) ? { estado: 'revisando' } : null; }));
+        if (/^image/.test(t.tipo) && (t.path[0] === 'escenas' || t.path[0] === 'personajes')) qaImagen(p.id, t.path, assetId).catch(() => {});
         refrescarCreditos();
       } else if (st.state === 'fail') {
         await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'error'; o.error = st.failMsg || 'KIE no pudo generarlo'; }));
@@ -1157,6 +1218,9 @@ function vistaGuion(p) {
 // ---- 3 Storyboard ----
 function estadoTag(o) {
   if (!o) return null;
+  if (o.estado === 'listo' && o.qa && o.qa.estado === 'revisando') return el('span', { class: 'tagr run' }, 'revisando');
+  if (o.estado === 'listo' && o.qa && o.qa.estado === 'falla') return el('span', { class: 'tagr err', title: (o.qa.problemas || []).join('; ') }, 'revisar: ' + ((o.qa.problemas || [])[0] || 'falla'));
+  if (o.estado === 'listo' && o.qa && o.qa.estado === 'ok') return el('span', { class: 'tagr ok', title: 'Revisado por el control de calidad' }, 'listo ✓');
   if (o.estado === 'listo') return el('span', { class: 'tagr ok' }, 'listo');
   if (o.estado === 'error') return el('span', { class: 'tagr err' }, 'error');
   return el('span', { class: 'tagr run', 'data-inicio': o.estado === 'descargando' ? null : o.inicio }, o.estado === 'descargando' ? 'bajando' : 'generando' + (o.inicio ? ' · ' + hace(o.inicio) : ''));
@@ -1209,6 +1273,8 @@ function vistaStory(p) {
     const sinFrame = p.escenas.filter(e => !e.frame || e.frame.estado === 'error');
     out.append(el('div', { class: 'row' }, el('h2', { class: 'h', style: 'flex:1' }, `Cuadros · ${p.escenas.length} escenas`),
       sinFrame.length ? btn(`Generar ${sinFrame.length} cuadros pendientes (≈ ${fmtUSD(sinFrame.length * MODELOS_IMG[S.ajustes.modeloImg].usd)})`, 'frames-todos', async () => { for (const e of sinFrame) await generarFrame(p.id, e.id); }, 'btn pri') : null,
+      btn('Editor jefe: revisar antes de generar', 'editor', () => agEditor(p), 'btn'),
+      btn('Revisar y corregir lo ya generado', 'qa-hechos', () => revisarCuadrosHechos(p, true), 'btn'),
       btn('Revisor: revisar storyboard', 'revisor', () => agRevisor(p, 'storyboard'), 'btn')));
     out.append(el('div', { class: 'board' }, p.escenas.map((e, i) => {
       const b = p.guion.beats.find(x => x.id === e.beat_id) || {};
@@ -1512,9 +1578,24 @@ function vistaAjustes() {
       cajaLlave(false),
       el('div', { class: 'row' }, el('button', { class: 'btn', onclick: refrescarCreditos }, 'Probar conexión'), el('span', { class: 'mono muted' }, S.kie.estado === 'ok' ? 'Conectado' : S.kie.estado === 'error' ? errMsg(S.kie.error) : 'Probando…'))),
     el('div', { class: 'card grid2' }, el('label', null, 'Modelo de imagen', si), el('label', null, 'Resolución de imagen', ri), el('label', null, 'Resolución de video', rv)),
+    vistaReglas(),
     vistaImportar2(),
     vistaEspacio(),
     el('p', { class: 'note' }, 'Precios aproximados "desde" de kie.ai/pricing (dic 2026). El costo real de cada tarea se ve en kie.ai/logs.'));
+}
+
+// ================= Reglas aprendidas =================
+function vistaReglas() {
+  const grupos = [...(S.reglas || new Map()).entries()].filter(([, d]) => d && (d.reglas || []).length);
+  const quitar = (id, i) => { const d = S.reglas.get(id); const n = { reglas: d.reglas.filter((_, j) => j !== i) }; S.reglas.set(id, n); render(); S.db.doc('reglas/' + id).set(n); };
+  const inp = el('input', { placeholder: 'Agregar regla (en inglés o español), ej. "The bottle label always faces the camera"' });
+  const agregar = () => { const t = inp.value.trim(); if (!t) return; const id = S.marcaActiva !== '*' ? S.marcaActiva : 'general'; const d = S.reglas.get(id) || { reglas: [] }; const n = { reglas: d.reglas.concat([{ texto: t, fecha: Date.now(), origen: 'manual' }]) }; S.reglas.set(id, n); S.db.doc('reglas/' + id).set(n); inp.value = ''; render(); };
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('h3', null, 'Reglas aprendidas del cerebro'),
+    el('p', { class: 'note' }, 'Se agregan solas cuando corriges un cuadro con el director (si la corrección sirve para todo) y entran en cada imagen y video que se genera.'),
+    grupos.length ? grupos.map(([id, d]) => el('div', null, el('b', { style: 'font-size:13px' }, id === 'general' ? 'Todas las marcas' : id),
+      ...(d.reglas || []).map((r, i) => el('div', { class: 'row', style: 'justify-content:space-between;gap:8px' }, el('span', { class: 'note' }, r.texto), el('button', { class: 'btn sm ghost', onclick: () => quitar(id, i) }, 'Quitar'))))) : el('p', { class: 'note' }, 'Todavía no hay reglas.'),
+    el('div', { class: 'row' }, el('div', { style: 'flex:1' }, inp), el('button', { class: 'btn', onclick: agregar }, 'Agregar')));
 }
 
 // ================= Importar desde claude.ai =================
@@ -1631,6 +1712,8 @@ $('#chipEspacio').addEventListener('click', () => { S.showAjustes = true; render
   if (db) {
     const t = setTimeout(() => { if (!S.proyectos.size) { $('#lista').replaceChildren(el('p', { class: 'muted', style: 'padding:8px;font-size:13px' }, 'No se pudieron cargar los proyectos. Recarga la página.')); } }, 10000);
     db.collection('marcas').onSnapshot(snap => { for (const ch of snap.docChanges()) { if (ch.type === 'removed') S.marcas.delete(ch.doc.id); else S.marcas.set(ch.doc.id, ch.doc.data()); } render(); }, () => {});
+    S.reglas = new Map();
+    db.collection('reglas').onSnapshot(snap => { for (const ch of snap.docChanges()) { if (ch.type === 'removed') S.reglas.delete(ch.doc.id); else S.reglas.set(ch.doc.id, ch.doc.data()); } render(); }, () => {});
     db.collection('marcas_docs').onSnapshot(snap => { for (const ch of snap.docChanges()) { if (ch.type === 'removed') S.docs.delete(ch.doc.id); else S.docs.set(ch.doc.id, Object.assign({ id: ch.doc.id }, ch.doc.data())); } render(); }, () => {});
     db.collection('proyectos').onSnapshot(snap => {
       clearTimeout(t);

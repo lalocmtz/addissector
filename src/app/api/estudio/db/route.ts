@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { err, sesion } from '@/lib/clonador/servidor';
 
 export const runtime = 'nodejs';
-const COLS = new Set(['proyectos', 'marcas', 'marcas_docs']);
+const COLS = new Set(['proyectos', 'marcas', 'marcas_docs', 'reglas']);
 
 export async function GET(req: NextRequest) {
   const s = await sesion();

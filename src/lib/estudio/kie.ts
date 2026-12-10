@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getKieKey } from '@/lib/kie';
 import { aJpeg, unirClips } from '@/lib/clonador/montaje';
 import { BUCKET_CLON } from '@/lib/clonador/tipos';
+import { aprenderRegla, cargarReglas, compilarPrompt, revisarImagen } from './cerebro';
 
 const KIE = 'https://api.kie.ai/api/v1';
 
@@ -74,8 +75,17 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
     }
     case 'crear_tarea': {
       const key = await kieKey(sb, userId, input.kie_key);
-      const d = await kieFetch<{ taskId: string }>(key, '/jobs/createTask', { method: 'POST', body: JSON.stringify({ model: input.model, input: input.input }) });
-      return { taskId: d.taskId };
+      // Todo prompt pasa por el cerebro: quita lo que rompe la imagen y agrega reglas.
+      const marca = typeof input._marca === 'string' ? input._marca : undefined;
+      const modelo = String(input.model ?? '');
+      const datos = { ...((input.input as Record<string, unknown>) ?? {}) };
+      let promptFinal: string | null = null;
+      if (typeof datos.prompt === 'string' && !/elevenlabs/i.test(modelo)) {
+        promptFinal = compilarPrompt(datos.prompt, { modelo, marca, reglas: await cargarReglas(sb, userId, marca) });
+        datos.prompt = promptFinal;
+      }
+      const d = await kieFetch<{ taskId: string }>(key, '/jobs/createTask', { method: 'POST', body: JSON.stringify({ model: modelo, input: datos }) });
+      return { taskId: d.taskId, prompt: promptFinal };
     }
     case 'estado_tarea': {
       const key = await kieKey(sb, userId, input.kie_key);
@@ -91,6 +101,17 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
       const mime = String(input.mime || 'image/jpeg');
       const a = await guardarAsset(sb, userId, new Uint8Array(Buffer.from(b64, 'base64')), mime);
       return { url: urlAsset(sb, a.id) };
+    }
+    case 'revisar_imagen': {
+      const r = await revisarImagen({
+        imagenUrl: urlAsset(sb, String(input.assetId)),
+        hojaUrl: input.hojaId ? urlAsset(sb, String(input.hojaId)) : null,
+        descripcion: String(input.descripcion ?? ''), prompt: String(input.prompt ?? ''), marca: input.marca ? String(input.marca) : undefined,
+      });
+      return r;
+    }
+    case 'aprender_regla': {
+      return aprenderRegla(sb, userId, { marca: input.marca ? String(input.marca) : undefined, mensaje: String(input.mensaje ?? ''), escena: input.escena ? String(input.escena) : undefined });
     }
     case 'url_publica': {
       return { url: urlAsset(sb, String(input.id)) };
