@@ -144,7 +144,8 @@ export async function montar(o: {
     for (let i = 0; i < tomas.length; i++) {
       const src = `in${i}.mp4`;
       await bajar(tomas[i].clipUrl as string, path.join(dir, src));
-      const largo = await duracionDe(src, dir);
+      const desde = Math.max(0, tomas[i].desde ?? 0);
+      const largo = Math.max(0, (await duracionDe(src, dir)) - desde);
       const d = durs[i];
       const filtros = [`scale=${W}:${H}:force_original_aspect_ratio=increase`, `crop=${W}:${H}`, `fps=${FPS}`, 'setsar=1'];
       if (largo > 0 && largo < d) {
@@ -153,7 +154,7 @@ export async function montar(o: {
         if (largo * lento < d) filtros.push(`tpad=stop_mode=clone:stop_duration=${(d - largo * lento + 0.1).toFixed(2)}`);
       }
       const out = `seg${i}.mp4`;
-      await ffmpeg(['-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', out], dir);
+      await ffmpeg([...(desde > 0 ? ['-ss', desde.toFixed(2)] : []), '-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', out], dir);
       segmentos.push(out);
     }
 

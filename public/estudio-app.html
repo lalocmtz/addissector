@@ -1348,12 +1348,74 @@ function verSecuencia(p, video, etiqueta) {
   reproductor = { parar: () => { vivo = false; video.pause(); } };
   cargar();
 }
+// ---- Armar con voz (ElevenLabs): la voz cuenta la historia sobre las tomas en silencio ----
+function cargarVocesEL() {
+  if (S.vocesEL) return;
+  S.vocesEL = [];
+  fetch('/api/clonador/voces').then(r => r.json()).then(d => { S.vocesEL = (d.items || []).map(v => [v.id, v.nombre + (v.etiquetas ? ' · ' + v.etiquetas : '')]); render(); }).catch(() => {});
+}
+const voDe = (t) => String(t || '').split('/').map(x => x.replace(/^\s*[\p{L} .()]{1,30}:\s*/u, '').trim()).filter(Boolean).join(' ');
+function cardArmarConVoz(p, activos) {
+  cargarVocesEL();
+  const a = p.armado || {};
+  const voces = (S.vocesEL && S.vocesEL.length) ? S.vocesEL : VOCES;
+  const sv = el('select', { onchange: ev => mutar(p.id, x => { x.armado = Object.assign({}, x.armado, { voiceId: ev.target.value }); }) }, voces.map(([id, n]) => el('option', { value: id }, n)));
+  sv.value = a.voiceId || p.voz.voice || voces[0][0];
+  const vel = el('select', { onchange: ev => mutar(p.id, x => { x.armado = Object.assign({}, x.armado, { velocidad: Number(ev.target.value) }); }) }, ['0.9', '1', '1.05', '1.1', '1.15'].map(v => el('option', { value: v }, v === '1' ? 'Normal' : '×' + v)));
+  vel.value = String(a.velocidad || 1.05);
+  const chk = (k, def, label) => el('label', { class: 'row', style: 'gap:6px;font-size:13px' },
+    el('input', { type: 'checkbox', checked: (a[k] ?? def) ? true : undefined, onchange: ev => mutar(p.id, x => { x.armado = Object.assign({}, x.armado, { [k]: ev.target.checked }); }) }), label);
+  const beats = new Map((p.guion.beats || []).map(b => [b.id, b]));
+  const tramos = new Map((a.tramos || []).map(t => [t.id, t]));
+  const filas = activos.map((c, i) => {
+    const e = c.esc; const b = beats.get(e.beat_id) || {};
+    const tr = tramos.get(e.id);
+    return el('div', { style: 'display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--line)' },
+      el('video', { src: blobUrl(e.clip.assetId), muted: true, playsinline: true, preload: 'metadata', style: 'width:44px;height:78px;object-fit:cover;border-radius:6px;background:#0002' }),
+      el('div', { style: 'display:flex;flex-direction:column;gap:2px;min-width:0' },
+        el('b', { style: 'font-size:13px' }, `${i + 1}. ${e.titulo || 'Toma'}` + (tr ? ` · ${tr.t0.toFixed(1)}–${tr.t1.toFixed(1)} s` : '')),
+        el('span', { class: 'note' }, voDe(b.vo) ? '🎙 ' + voDe(b.vo) : 'Sin voz en esta toma (sigue la narración)'),
+        b.texto ? el('span', { class: 'note' }, 'Texto: ' + b.texto) : null));
+  });
+  const armar = async () => {
+    const voiceId = sv.value;
+    await mutar(p.id, x => { x.armado = Object.assign({}, x.armado, { voiceId, estado: 'armando', error: null }); });
+    await Promise.all([...writeQ.values()]).catch(() => {});
+    try {
+      const r = await fetch('/api/estudio/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proyectoId: p.id, voiceId, velocidad: Number(vel.value), subtitulos: (p.armado && p.armado.subtitulos) ?? true, textos: (p.armado && p.armado.textos) ?? false }) });
+      const d = await r.json(); if (!r.ok) throw new Error(d.error || 'No se pudo armar');
+      await mutar(p.id, x => { x.armado = Object.assign({}, x.armado, { estado: 'listo', assetId: d.id, vozId: d.vozId, duracion: d.duracion, tramos: d.tramos, fecha: Date.now() }); });
+      toast('Video armado: ' + d.duracion + ' s');
+    } catch (e) {
+      await mutar(p.id, x => { x.armado = Object.assign({}, x.armado, { estado: 'error', error: e.message || String(e) }); });
+    }
+  };
+  const armando = a.estado === 'armando';
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
+    el('h3', null, 'Armar con voz (ElevenLabs)'),
+    el('p', { class: 'note' }, 'La voz cuenta la historia y las tomas van en silencio. Cada toma dura lo que dura su parte de la voz. Si escribiste un texto en la pestaña de voz, se usa ese; si no, lo que dice cada beat del guion.'),
+    el('div', { class: 'grid2' }, el('label', null, 'Voz del narrador', sv), el('label', null, 'Velocidad', vel)),
+    el('div', { class: 'row', style: 'gap:16px;flex-wrap:wrap' }, chk('subtitulos', true, 'Subtítulos palabra por palabra'), chk('textos', false, 'Textos en pantalla del guion')),
+    el('div', null, el('b', { style: 'font-size:13px' }, 'Qué se dice en cada toma'), ...filas),
+    el('div', { class: 'row' },
+      el('button', { class: 'btn pri', disabled: armando ? true : undefined, onclick: armar }, armando ? 'Armando… (1 a 3 min)' : a.assetId ? 'Volver a armar' : 'Armar video con voz'),
+      a.error ? el('span', { class: 'note', style: 'color:#c0392b' }, a.error) : null),
+    a.assetId && a.estado !== 'armando' ? el('div', { class: 'row', style: 'align-items:flex-end;gap:12px;flex-wrap:wrap' },
+      el('video', { src: blobUrl(a.assetId), controls: true, playsinline: true, style: 'height:360px;border-radius:10px;background:#000' }),
+      el('div', { style: 'display:flex;flex-direction:column;gap:6px' },
+        el('button', { class: 'btn pri', onclick: () => guardarArchivo(`${p.nombre} - con voz.mp4`, a.assetId) }, 'Descargar MP4'),
+        a.vozId ? el('button', { class: 'btn ghost', onclick: () => guardarArchivo(`${p.nombre} - voz.mp3`, a.vozId) }, 'Descargar solo la voz') : null,
+        el('span', { class: 'note' }, (a.duracion || '') + ' s'))) : null);
+}
+
 function vistaEntrega(p) {
   const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
   const clips = clipsMontaje(p);
   const m = p.montaje || {};
   if (!clips.length) { out.append(el('div', { class: 'card empty' }, el('p', null, 'Todavía no hay clips listos. Anima las escenas y aquí las juntas.'))); return out; }
   const activos = clips.filter(c => c.on);
+  out.append(cardArmarConVoz(p, activos));
   const total = activos.reduce((s, c) => s + tramo(c).d, 0);
   const sa = el('select', { id: 'mon-audio', onchange: ev => guardarMontaje(p, mm => { mm.audio = ev.target.value; }) }, el('option', { value: 'mantener' }, 'Con el sonido de los clips'), el('option', { value: 'quitar' }, 'Sin sonido (solo imagen)'));
   sa.value = m.audio || 'mantener';

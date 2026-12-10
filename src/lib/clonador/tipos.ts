@@ -84,6 +84,8 @@ export interface Toma {
   model?: string | null;
   clipUrl?: string | null;
   clipPath?: string | null;
+  /** Segundo del clip desde el que se usa (recorte del Estudio). */
+  desde?: number;
   error?: string | null;
 }
 
