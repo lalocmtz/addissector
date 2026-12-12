@@ -9,6 +9,7 @@ import { getKieKey } from '@/lib/kie';
 import { aJpeg, unirClips } from '@/lib/clonador/montaje';
 import { BUCKET_CLON } from '@/lib/clonador/tipos';
 import { aprenderRegla, cargarReglas, compilarPrompt, revisarImagen } from './cerebro';
+import { actualizarPatrones, aprenderDeRevisor, consolidar, desarmarGanador, leerLibro, leerSueltas, metricas, registrarEvento, restaurarLibro, type Ganador } from './aprendizaje';
 
 const KIE = 'https://api.kie.ai/api/v1';
 
@@ -85,6 +86,8 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
         datos.prompt = promptFinal;
       }
       const d = await kieFetch<{ taskId: string }>(key, '/jobs/createTask', { method: 'POST', body: JSON.stringify({ model: modelo, input: datos }) });
+      // Bitácora: cada imagen que se manda a generar (origen: nueva, revisor o corrección).
+      if (input._proyecto) await registrarEvento(sb, userId, { marca, proyecto: String(input._proyecto), escena: input._escena ? String(input._escena) : null, tipo: 'generada', origen: String(input._origen || 'nueva'), detalle: modelo, usd: Number(input._usd) || null });
       return { taskId: d.taskId, prompt: promptFinal };
     }
     case 'estado_tarea': {
@@ -103,16 +106,92 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
       return { url: urlAsset(sb, a.id) };
     }
     case 'revisar_imagen': {
+      const marca = input.marca ? String(input.marca) : undefined;
+      const reglas = await cargarReglas(sb, userId, marca);
       const r = await revisarImagen({
         imagenUrl: urlAsset(sb, String(input.assetId)),
         hojaUrl: input.hojaId ? urlAsset(sb, String(input.hojaId)) : null,
         productoUrl: input.productoId ? urlAsset(sb, String(input.productoId)) : null,
-        descripcion: String(input.descripcion ?? ''), prompt: String(input.prompt ?? ''), marca: input.marca ? String(input.marca) : undefined,
+        descripcion: String(input.descripcion ?? ''), prompt: String(input.prompt ?? ''), marca,
+        reglas: [...reglas.marca, ...reglas.general].map((x) => x.texto),
       });
-      return r;
+      const proyecto = input.proyecto ? String(input.proyecto) : null;
+      const escena = input.escena ? String(input.escena) : null;
+      if (r.ok) {
+        await registrarEvento(sb, userId, { marca, proyecto, escena, tipo: 'qa_ok', origen: 'revisor', detalle: input.intento ? `pasó al intento ${input.intento}` : 'a la primera' });
+        return { ...r, aprendida: null };
+      }
+      for (let i = 0; i < r.problemas.length; i++) await registrarEvento(sb, userId, { marca, proyecto, escena, tipo: 'qa_falla', origen: 'revisor', categoria: r.categorias[i] ?? 'otro', detalle: r.problemas[i] });
+      // El revisor enseña: un juez decide si el error es repetible y lo vuelve regla.
+      let aprendida: Awaited<ReturnType<typeof aprenderDeRevisor>> | null = null;
+      try {
+        aprendida = await aprenderDeRevisor(sb, userId, { marca, proyecto: proyecto ?? undefined, escena: escena ?? undefined, problemas: r.problemas, correccion: r.correccion, descripcion: String(input.descripcion ?? ''), reglasActuales: [...reglas.marca, ...reglas.general].map((x) => x.texto) });
+      } catch { /* si el juez falla, la imagen igual se corrige */ }
+      return { ...r, aprendida };
     }
     case 'aprender_regla': {
-      return aprenderRegla(sb, userId, { marca: input.marca ? String(input.marca) : undefined, mensaje: String(input.mensaje ?? ''), escena: input.escena ? String(input.escena) : undefined });
+      return aprenderRegla(sb, userId, { marca: input.marca ? String(input.marca) : undefined, mensaje: String(input.mensaje ?? ''), escena: input.escena ? String(input.escena) : undefined, proyecto: input.proyecto ? String(input.proyecto) : undefined, escenaId: input.escenaId ? String(input.escenaId) : undefined });
+    }
+    // ---- Cerebro que aprende ----
+    case 'libro_reglas': {
+      const marca = input.marca ? String(input.marca) : '';
+      const [general, deMarca, sueltasG, sueltasM] = await Promise.all([
+        leerLibro(sb, userId, 'general'), marca ? leerLibro(sb, userId, marca) : Promise.resolve(null),
+        leerSueltas(sb, userId, 'general'), marca ? leerSueltas(sb, userId, marca) : Promise.resolve([]),
+      ]);
+      const pend = (l: typeof general, xs: typeof sueltasG) => xs.filter((x) => !l || (x.fecha || 0) > l.fecha);
+      return { general, marca: deMarca, pendientes: { general: pend(general, sueltasG), marca: pend(deMarca, sueltasM) } };
+    }
+    case 'consolidar_reglas': {
+      const marca = input.marca ? String(input.marca) : '';
+      const ids = input.alcance === 'general' ? ['general'] : input.alcance === 'marca' && marca ? [marca] : ['general', ...(marca ? [marca] : [])];
+      const out: Record<string, unknown> = {};
+      for (const id of ids) out[id] = await consolidar(sb, userId, id);
+      return out;
+    }
+    case 'restaurar_libro': {
+      return restaurarLibro(sb, userId, String(input.id || 'general'), Number(input.version));
+    }
+    case 'metricas': {
+      return metricas(sb, userId, input.marca ? String(input.marca) : undefined);
+    }
+    case 'desarmar_ganador': {
+      // Video por URL (TrendTrack, biblioteca de Meta) o ya subido como asset.
+      let bytes: Uint8Array; let mime = 'video/mp4';
+      if (input.assetId) {
+        const { data, error } = await sb.storage.from(BUCKET_CLON).download(rutaAsset(String(input.assetId)));
+        if (error || !data) throw new ErrorEstudio('invalid_request', 'No encontré el video subido');
+        bytes = new Uint8Array(await data.arrayBuffer()); mime = data.type || mime;
+      } else if (input.url) {
+        const r = await fetch(String(input.url), { cache: 'no-store' });
+        if (!r.ok) throw new ErrorEstudio('upstream_error', `No se pudo bajar el video (${r.status})`);
+        mime = (r.headers.get('content-type') || mime).split(';')[0];
+        if (!/^video\//.test(mime)) mime = 'video/mp4';
+        bytes = new Uint8Array(await r.arrayBuffer());
+      } else throw new ErrorEstudio('invalid_request', 'Falta el link o el video');
+      const titulo = String(input.titulo || 'Ganador');
+      const { analisis, model } = await desarmarGanador(sb, userId, { bytes, mime, titulo });
+      const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+      const videoId = input.assetId ? String(input.assetId) : (await guardarAsset(sb, userId, bytes, mime)).id;
+      const g: Ganador & { videoId: string } = { id, titulo: String(analisis.titulo || titulo), marca_origen: input.marcaOrigen ? String(input.marcaOrigen) : undefined, url: input.url ? String(input.url) : undefined, dias: Number(input.dias) || null, notas: input.notas ? String(input.notas) : '', fecha: Date.now(), analisis, model, videoId };
+      await sb.from('estudio_docs').upsert({ user_id: userId, col: 'ganadores', id, data: g, deleted: false, updated_at: new Date().toISOString() });
+      let patrones = null;
+      try { patrones = await actualizarPatrones(sb, userId); } catch { /* se actualizan en el siguiente */ }
+      return { ganador: g, patrones };
+    }
+    case 'ganadores': {
+      const [{ data }, { data: pat }] = await Promise.all([
+        sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'ganadores').eq('deleted', false).order('updated_at', { ascending: false }).limit(200),
+        sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'patrones').eq('id', 'global').maybeSingle(),
+      ]);
+      return { ganadores: (data ?? []).map((d) => d.data), patrones: pat?.data ?? null };
+    }
+    case 'quitar_ganador': {
+      await sb.from('estudio_docs').update({ deleted: true, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('col', 'ganadores').eq('id', String(input.id));
+      return { ok: true };
+    }
+    case 'actualizar_patrones': {
+      return actualizarPatrones(sb, userId);
     }
     case 'url_publica': {
       return { url: urlAsset(sb, String(input.id)) };

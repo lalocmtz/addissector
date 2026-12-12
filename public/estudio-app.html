@@ -625,7 +625,8 @@ function renderMarcaBox() {
     host.append(el('button', { class: 'btn' + (S.showCerebro === S.marcaActiva ? ' pri' : ''), onclick: () => { S.showCerebro = S.showCerebro === S.marcaActiva ? null : S.marcaActiva; S.showAjustes = false; S.showImportar = false; render(); } },
       `Cerebro de ${m.nombre} · ${n}/${CEREBRO_CAMPOS.length}`));
   }
-  host.append(el('button', { class: 'btn ghost', onclick: () => { S.showImportar = !S.showImportar; S.showCerebro = null; S.showAjustes = false; render(); } }, 'Importar desde un chat'));
+  host.append(el('button', { class: 'btn' + (S.showApr ? ' pri' : ''), onclick: () => { S.showApr = !S.showApr; S.showCerebro = null; S.showAjustes = false; S.showImportar = false; if (S.showApr) abrirAprendizaje(); render(); } }, 'Aprendizaje y ganadores'));
+  host.append(el('button', { class: 'btn ghost', onclick: () => { S.showImportar = !S.showImportar; S.showCerebro = null; S.showAjustes = false; S.showApr = false; render(); } }, 'Importar desde un chat'));
   const fiImg = el('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none', id: 'animarImgs' });
   fiImg.addEventListener('change', accion('animar-imgs', async () => { const f = fiImg.files; await animarImagenes(f); fiImg.value = ''; }));
   host.append(fiImg, el('button', { class: 'btn ghost', disabled: ocupado('animar-imgs') || undefined, onclick: () => fiImg.click() }, ocupado('animar-imgs') ? 'Subiendo imágenes…' : 'Animar imágenes (hook visual)'));
@@ -633,6 +634,7 @@ function renderMarcaBox() {
 
 // ---- Agente estratega ----
 async function agEstratega(p) {
+  await cargarAprendizaje(p.marca);
   const prompt = `${REGLAS_ADS}\n\nROL: Agente Estratega. Eres un creative strategist senior de performance (Meta/TikTok, DTC México). Antes de idear, decides QUÉ vale la pena probar y POR QUÉ, con evidencia del cerebro de marca.\nPropón 5 oportunidades distintas entre sí. Mezcla: iterar un ganador (mismo ángulo, hook o formato nuevo), un ángulo nuevo con evidencia en la voz del cliente, un avatar poco atacado, y un formato/estructura que la marca no ha explotado. Nada que esté en "lo que ya no funciona" salvo que digas qué cambia.\nCada oportunidad debe citar su evidencia concreta (nombre del ganador, frase textual de cliente, dato del avatar). Hipótesis medible: qué métrica debería mover (hook rate, CTR, CPA) y contra qué la comparas.\n\n${contexto(p)}\n\nOBJETIVO DE ESTA TANDA: ${p.objetivo || '(no dado: elige lo de mayor impacto según el cerebro)'}\n\nResponde SOLO JSON: {"oportunidades":[{"titulo":"","tipo":"iterar ganador|ángulo nuevo|avatar nuevo|formato nuevo","evidencia":"","hipotesis":"","avatar":"","dolor":"","idea":"la idea como se la dirías al equipo, 2-3 frases","hook_texto":"","formato":"${Object.keys(FORMATOS).join('|')}","estructura":"${Object.keys(ESTRUCTURAS).join('|')}","riesgo":""}]}`;
   const r = await agente('estratega', prompt);
   await mutar(p.id, x => { x.oportunidades = (r && r.oportunidades || []).slice(0, 6).map(o => Object.assign({ id: uid() }, o)); });
@@ -739,11 +741,136 @@ function vistaImportar() {
       el('div', { class: 'row' }, btn('Importar', 'importar', () => importarDesdeChat(ta.value), 'btn pri'))));
 }
 
+// ================= Cerebro que aprende (libro de reglas, ganadores, patrones) =================
+S.apr = { libros: {}, pendientes: {}, ganadores: [], patrones: null, cargado: {}, metricas: null, abierto: {} };
+async function apr(tool, input) {
+  if (!S.mcp) throw { code: 'capability_disabled', message: 'Inicia sesión en AdDissector.' };
+  const r = await S.mcp.callTool(SERVER, tool, Object.assign({}, input || {}), { cache: false });
+  return r.payload;
+}
+async function cargarAprendizaje(marca, forzar) {
+  const k = marca || '*';
+  if (!forzar && S.apr.cargado[k] && Date.now() - S.apr.cargado[k] < 5 * 60 * 1000) return;
+  try {
+    const [l, g] = await Promise.all([apr('libro_reglas', { marca: marca && marca !== '*' ? marca : '' }), apr('ganadores', {})]);
+    S.apr.libros.general = l.general; if (marca && marca !== '*') S.apr.libros[marca] = l.marca;
+    S.apr.pendientes.general = (l.pendientes && l.pendientes.general) || []; if (marca && marca !== '*') S.apr.pendientes[marca] = (l.pendientes && l.pendientes.marca) || [];
+    S.apr.ganadores = g.ganadores || []; S.apr.patrones = g.patrones || null;
+    S.apr.cargado[k] = Date.now();
+  } catch (e) { /* sin aprendizaje: los agentes trabajan con la doctrina */ }
+}
+function reglasTexto(marca) {
+  const linea = r => `- [${r.categoria || 'otro'}] ${r.texto}`;
+  const de = id => [...((S.apr.pendientes[id] || []).map(r => ({ texto: r.texto, categoria: r.categoria }))), ...(((S.apr.libros[id] || {}).reglas) || [])];
+  const m = marca && marca !== '*' ? de(marca) : []; const g = de('general');
+  if (!m.length && !g.length) return '';
+  return `LIBRO DE REGLAS VISUALES (aprendidas de cada corrección; escribe los prompts para que NUNCA se rompan, no esperes a que el revisor lo arregle):\n${[...m, ...g].map(linea).join('\n')}`;
+}
+function ganadoresRelevantes(p, n = 3) {
+  const gs = S.apr.ganadores || []; if (!gs.length) return [];
+  const pal = t => new Set(String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9ñ]+/).filter(w => w.length > 3));
+  const q = pal([p.idea, p.avatar, p.notas, (FORMATOS[p.formato] || {}).nombre, (ESTRUCTURAS[p.estructura] || {}).nombre, p.concepto && JSON.stringify(p.concepto)].join(' '));
+  return gs.map(g => { const a = g.analisis || {}; const w = pal([g.titulo, a.formato, a.psicologia, a.hook && a.hook.tipo, a.hook && a.hook.verbal, g.notas].join(' ')); let sc = 0; for (const x of q) if (w.has(x)) sc++; return { g, sc: sc + (g.dias ? Math.min(3, g.dias / 30) : 0) }; })
+    .sort((a, b) => b.sc - a.sc).slice(0, n).map(x => x.g);
+}
+function ganadoresTexto(p) {
+  const out = [];
+  const pat = S.apr.patrones && S.apr.patrones.patrones;
+  if (pat) out.push(`PATRONES DE LOS GANADORES (${S.apr.patrones.n || ''} anuncios top spender; cita el que uses entre corchetes):\n${String(pat).slice(0, 6000)}`);
+  const rel = ganadoresRelevantes(p);
+  if (rel.length) out.push('GANADORES DE REFERENCIA MÁS PARECIDOS A ESTE ANUNCIO (copia decisiones, no palabras):\n' + rel.map(g => { const a = g.analisis || {}; return JSON.stringify({ titulo: g.titulo, dias_activo: g.dias, formato: a.formato, hook: a.hook, esqueleto: a.esqueleto, ritmo: a.ritmo, psicologia: a.psicologia, trucos: a.trucos, sop_estilo: a.sop_estilo, tomas: (a.tomas || []).slice(0, 16).map(t => ({ t: `${t.t0}-${t.t1}`, toma: t.tipo_toma, camara: t.camara, visual: t.visual, voz: t.voz, para_que: t.para_que })) }).slice(0, 3500); }).join('\n'));
+  return out.join('\n\n');
+}
+
+// ---- Pantalla: Aprendizaje y ganadores ----
+const CAT_NOMBRE = { producto: 'Producto', personaje: 'Personaje', anatomia: 'Anatomía', telefono_texto: 'Teléfono / texto', accion: 'Acción equivocada', lesion: 'Lesión', escena: 'Escena', estilo: 'Estilo', guion: 'Guion', otro: 'Otro' };
+async function abrirAprendizaje() {
+  const marca = S.marcaActiva !== '*' ? S.marcaActiva : '';
+  try { S.apr.metricas = await apr('metricas', { marca }); } catch (e) { S.apr.metricas = { error: errMsg(e) }; }
+  await cargarAprendizaje(marca, true);
+  render();
+}
+function vistaLibro(id, titulo) {
+  const l = S.apr.libros[id]; const pend = S.apr.pendientes[id] || [];
+  const porCat = {};
+  for (const r of (l && l.reglas) || []) (porCat[r.categoria] = porCat[r.categoria] || []).push(r);
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('div', { class: 'row' }, el('h3', { style: 'flex:1;margin:0' }, titulo), l ? el('span', { class: 'pill' }, `v${l.version} · ${l.reglas.length} reglas`) : el('span', { class: 'pill warnp' }, 'sin consolidar')),
+    l && l.resumen ? el('p', { class: 'note' }, 'Último cambio: ' + l.resumen) : null,
+    ...Object.entries(porCat).map(([c, rs]) => el('div', null, el('b', null, CAT_NOMBRE[c] || c), el('ul', { style: 'margin:4px 0 0 18px' }, ...rs.map(r => el('li', { style: 'font-size:13px' }, r.texto, el('small', { class: 'muted' }, `  · evitó ${r.hits}× · ${(r.fuentes || []).join(', ')}`)))))),
+    pend.length ? el('div', null, el('b', null, `Nuevas sin consolidar (${pend.length})`), el('ul', { style: 'margin:4px 0 0 18px' }, ...pend.map(r => el('li', { style: 'font-size:13px' }, r.texto, el('small', { class: 'muted' }, '  · ' + (r.fuente || r.origen || '')))))) : null,
+    el('div', { class: 'row' },
+      btn('Consolidar ahora', 'consolidar-' + id, async () => { await apr('consolidar_reglas', { alcance: id === 'general' ? 'general' : 'marca', marca: id === 'general' ? '' : id }); await cargarAprendizaje(id === 'general' ? S.marcaActiva : id, true); toast('Libro actualizado.'); }, 'btn sm'),
+      l && (l.historial || []).length ? el('select', { onchange: async ev => { const v = Number(ev.target.value); if (!v) return; await apr('restaurar_libro', { id, version: v }); await cargarAprendizaje(S.marcaActiva, true); toast('Regresé el libro a la versión ' + v); render(); } }, el('option', { value: '' }, 'Regresar a una versión…'), ...l.historial.map(h => el('option', { value: h.version }, `v${h.version} · ${new Date(h.fecha).toLocaleDateString('es-MX')} · ${h.reglas.length} reglas`))) : null));
+}
+function vistaAprendizaje() {
+  const marca = S.marcaActiva !== '*' ? S.marcaActiva : '';
+  const mt = S.apr.metricas;
+  const vids = (mt && mt.videos) || [];
+  const nombre = id => (S.proyectos.get(id) || {}).nombre || id;
+  const tot = vids.reduce((a, v) => ({ g: a.g + v.generadas, c: a.c + v.corregidas + v.manuales, usd: a.usd + v.usd, uc: a.uc + v.usdCorreccion }), { g: 0, c: 0, usd: 0, uc: 0 });
+  const tablero = el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('h3', { style: 'margin:0' }, 'Tasa de corrección'),
+    el('p', { class: 'note' }, 'Imágenes que necesitaron arreglo (del revisor, tuyas o regeneradas) entre imágenes generadas. La meta es que baje a 0 video tras video.'),
+    !mt ? el('p', { class: 'muted' }, 'Cargando…') : mt.error ? el('p', { class: 'muted' }, mt.error) : !vids.length ? el('p', { class: 'muted' }, 'Todavía no hay registros. Se llenan solos desde la próxima imagen que generes o revises (el botón "Revisar y corregir lo ya generado" de cada proyecto también cuenta).') :
+      el('div', null,
+        el('p', null, el('b', null, `Total: ${tot.g ? Math.round(tot.c / tot.g * 100) : 0}% corregidas`), ` · ${tot.g} imágenes · ${fmtUSD(tot.usd)} (${fmtUSD(tot.uc)} en correcciones)`),
+        el('table', { class: 'tabla', style: 'width:100%;font-size:13px;border-collapse:collapse' },
+          el('tr', null, ...['Video', 'Generadas', 'Fallas del revisor', 'Corregidas', 'Tasa', 'USD', 'USD en correcciones'].map(h => el('th', { style: 'text-align:left;padding:4px' }, h))),
+          ...vids.map(v => el('tr', null, ...[nombre(v.proyecto), v.generadas, v.fallasQa, v.corregidas + v.manuales, v.tasa + '%', fmtUSD(v.usd), fmtUSD(v.usdCorreccion)].map(c => el('td', { style: 'padding:4px;border-top:1px solid var(--line, #ddd)' }, String(c)))))),
+        (mt.top || []).length ? el('p', null, el('b', null, 'Errores que más se repiten: '), mt.top.map(t => `${CAT_NOMBRE[t.categoria] || t.categoria} (${t.n})`).join(' · ')) : null));
+
+  const url = el('input', { placeholder: 'Link del video (TrendTrack, biblioteca de Meta o un .mp4)' });
+  const fi = el('input', { type: 'file', accept: 'video/*' });
+  const mo = el('input', { placeholder: 'Marca del anuncio (ej. Lymphoria)' });
+  const di = el('input', { type: 'number', placeholder: 'Días activo' });
+  const no = el('input', { placeholder: 'Notas: por qué es ganador (gasto, versiones, rank)' });
+  const biblioteca = el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('h3', { style: 'margin:0' }, `Biblioteca de ganadores (${(S.apr.ganadores || []).length})`),
+    el('p', { class: 'note' }, 'Solo top spenders: anuncios con 30+ días activos o con varias versiones. Gemini los desarma toma por toma (hook, cortes, ritmo, psicología, SOP de estilo) y los patrones se actualizan solos. Los agentes reciben los 3 más parecidos a cada idea. No gasta KIE.'),
+    url, el('div', { class: 'row' }, fi, mo, di), no,
+    btn('Desarmar y guardar ganador', 'desarmar', async () => {
+      const f = fi.files && fi.files[0];
+      if (!url.value.trim() && !f) throw { message: 'Pega un link o sube el video.' };
+      let assetId = null;
+      if (f) { toast('Subiendo el video…'); assetId = (await S.assets.upload(f, { type: f.type || 'video/mp4' })).id; }
+      toast('Gemini está viendo el anuncio toma por toma (1-2 min)…', 8000);
+      const r = await apr('desarmar_ganador', { url: url.value.trim() || null, assetId, marcaOrigen: mo.value.trim(), dias: Number(di.value) || null, notas: no.value.trim(), titulo: mo.value.trim() || 'Ganador' });
+      await cargarAprendizaje(S.marcaActiva, true);
+      toast(`Guardé "${r.ganador.titulo}" con ${((r.ganador.analisis || {}).tomas || []).length} tomas. ${r.patrones ? 'Patrones actualizados.' : ''}`, 8000);
+    }, 'btn pri'),
+    ...(S.apr.ganadores || []).map(g => {
+      const a = g.analisis || {}; const ab = S.apr.abierto[g.id];
+      return el('div', { style: 'border-top:1px solid var(--line, #ddd);padding-top:6px' },
+        el('div', { class: 'row' },
+          el('b', { style: 'flex:1;cursor:pointer', onclick: () => { S.apr.abierto[g.id] = !ab; render(); } }, `${ab ? '▾' : '▸'} ${g.titulo}`),
+          el('small', { class: 'muted' }, [g.marca_origen, a.formato, g.dias ? g.dias + ' días' : '', (a.tomas || []).length + ' tomas'].filter(Boolean).join(' · ')),
+          btn('Quitar', 'quitar-' + g.id, async () => { await apr('quitar_ganador', { id: g.id }); await cargarAprendizaje(S.marcaActiva, true); }, 'btn sm ghost')),
+        el('small', null, 'Hook: ' + ((a.hook && (a.hook.verbal || a.hook.visual)) || '—')),
+        ab ? el('div', { style: 'font-size:13px;display:flex;flex-direction:column;gap:4px;margin-top:4px' },
+          el('div', null, el('b', null, 'Psicología: '), a.psicologia || '—'),
+          el('div', null, el('b', null, 'Esqueleto: '), (a.esqueleto || []).map(m => `${m.movimiento} (${m.t0}-${m.t1}s)`).join(' → ')),
+          el('div', null, el('b', null, 'Trucos: '), a.trucos || '—'),
+          el('div', null, el('b', null, 'SOP de estilo: '), a.sop_estilo || '—'),
+          el('ol', { style: 'margin:0 0 0 18px' }, ...(a.tomas || []).map(t => el('li', null, `${t.t0}-${t.t1}s · ${t.tipo_toma || ''} · ${t.visual || ''}${t.voz ? ' — "' + t.voz + '"' : ''}${t.para_que ? ' → ' + t.para_que : ''}`)))) : null);
+    }),
+    el('div', { style: 'border-top:1px solid var(--line, #ddd);padding-top:6px' },
+      el('div', { class: 'row' }, el('b', { style: 'flex:1' }, 'Patrones de los ganadores'), btn('Actualizar patrones', 'patrones', async () => { await apr('actualizar_patrones', {}); await cargarAprendizaje(S.marcaActiva, true); toast('Patrones actualizados.'); }, 'btn sm')),
+      el('pre', { style: 'white-space:pre-wrap;font-size:12.5px;max-height:420px;overflow:auto' }, (S.apr.patrones && S.apr.patrones.patrones) || 'Se escriben solos al guardar el primer ganador.')));
+
+  return el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
+    el('div', { class: 'row' }, el('h1', { style: 'flex:1' }, 'Aprendizaje y ganadores'), btn('Actualizar', 'apr-refrescar', abrirAprendizaje, 'btn'), el('button', { class: 'btn', onclick: () => { S.showApr = false; render(); } }, '← Volver')),
+    tablero,
+    marca ? vistaLibro(marca, `Libro de reglas de ${marcaDe(marca).nombre}`) : null,
+    vistaLibro('general', 'Libro de reglas generales (todas las marcas)'),
+    biblioteca);
+}
+
 // ================= Agentes (Claude dentro del estudio) =================
 function contexto(p) {
   const f = FORMATOS[p.formato] || FORMATOS.hibrido; const e = ESTRUCTURAS[p.estructura] || ESTRUCTURAS.libre;
   const extra = [p.marcaFicha, p.marcaReglas].filter(Boolean).join('\n');
-  return `${contextoMarca(p.marca)}${extra ? `\n\nCONTEXTO EXTRA SOLO PARA ESTE ANUNCIO:\n${extra}` : ''}\n\nFORMATO VISUAL: ${f.nombre} — ${f.uso}\nBLOQUE DE ESTILO (inglés): ${f.estilo}\nESTRUCTURA: ${e.nombre}${e.beats.length ? '\n- ' + e.beats.join('\n- ') : ''}\nMODO: ${p.modo === 'hooks' ? `solo hooks (${p.nHooks} variantes de 3-6 s cada una, que después se pegan a un cuerpo ya grabado)` : 'historia completa'}\nDURACIÓN OBJETIVO: ${p.duracion} s\nAVATAR: ${p.avatar || '-'}\nNOTAS / HIPÓTESIS: ${p.notas || '-'}${p.objetivo ? `\nOBJETIVO DE LA TANDA: ${p.objetivo}` : ''}`;
+  return `${contextoMarca(p.marca)}${extra ? `\n\nCONTEXTO EXTRA SOLO PARA ESTE ANUNCIO:\n${extra}` : ''}\n\nFORMATO VISUAL: ${f.nombre} — ${f.uso}\nBLOQUE DE ESTILO (inglés): ${f.estilo}\nESTRUCTURA: ${e.nombre}${e.beats.length ? '\n- ' + e.beats.join('\n- ') : ''}\nMODO: ${p.modo === 'hooks' ? `solo hooks (${p.nHooks} variantes de 3-6 s cada una, que después se pegan a un cuerpo ya grabado)` : 'historia completa'}\nDURACIÓN OBJETIVO: ${p.duracion} s\nAVATAR: ${p.avatar || '-'}\nNOTAS / HIPÓTESIS: ${p.notas || '-'}${p.objetivo ? `\nOBJETIVO DE LA TANDA: ${p.objetivo}` : ''}${(() => { const g = ganadoresTexto(p); const r = reglasTexto(p.marca); return (g ? '\n\n' + g : '') + (r ? '\n\n' + r : ''); })()}`;
 }
 async function agente(nombre, prompt, opts = {}) {
   if (!S.sample) throw { code: 'not_granted', message: 'Agentes no disponibles en esta vista.' };
@@ -782,12 +909,14 @@ REGLAS DE PROMPT DE IMAGEN/VIDEO (en inglés):
 - Nada de texto, subtítulos, logos ni marcas de agua dentro de la imagen.`;
 
 async function agCreativo(p) {
+  await cargarAprendizaje(p.marca);
   const prompt = `${REGLAS_ADS}\n\nROL: Agente Creativo (creative strategist + guionista de hooks). Convierte la idea en 3 conceptos de anuncio distintos entre sí (ángulo, avatar o dolor diferente), aterrizados al formato y la estructura. Cada concepto se ancla en algo concreto del cerebro de marca (un ganador que itera, una frase textual de cliente, un avatar) y lo dice en "por_que". Usa el lenguaje real del cliente en el hook. Nada de lo que está en "lo que ya no funciona". Storytelling: un personaje con un deseo, un obstáculo visible en 0-3 s y un giro que paga; nada genérico.\n\n${contexto(p)}\n\nIDEA DE EDUARDO:\n${p.idea || '(sin idea; propón tú desde los dolores de la ficha)'}\n\nResponde SOLO JSON: {"conceptos":[{"titulo":"","angulo":"","avatar":"","dolor":"","hook_texto":"texto en pantalla 0-3 s","hook_visual":"qué se ve en 0-3 s","historia":"2-3 frases de cómo avanza","por_que":"por qué detendría el scroll y vendería"}]}`;
   const r = await agente('creativo', prompt);
   const cs = (r && r.conceptos || []).slice(0, 3).map(c => Object.assign({ id: uid() }, c));
   await mutar(p.id, x => { x.conceptos = cs; });
 }
 async function agGuionista(p) {
+  await cargarAprendizaje(p.marca);
   const c = p.concepto;
   const prompt = `${REGLAS_ADS}\n\nROL: Agente Guionista. Escribe el guion por beats con tiempos exactos. Primero el reloj: suma de beats = duración objetivo (en modo hooks, cada hook es su propio bloque de 3-6 s y lleva "grupo":"Hook 1", "Hook 2"...). La voz en off va a ≤2.6 palabras por segundo. Marca "tipo":"real" en los beats que deben ser toma real grabada (producto en uso, demostración, piel con el producto) y "ia" en los que genera la IA. Si un personaje habla en escena, pon su diálogo en "vo" con el prefijo "NOMBRE:".\n\n${contexto(p)}\n\nCONCEPTO ELEGIDO:\n${JSON.stringify(c)}\n\nResponde SOLO JSON: {"beats":[{"grupo":"","t0":0,"t1":3,"momento":"","escena":"qué se ve, en español","vo":"lo que se dice","texto":"texto en pantalla","tipo":"ia|real"}],"vo_completa":""}`;
   const r = await agente('guionista', prompt);
@@ -795,6 +924,7 @@ async function agGuionista(p) {
   await mutar(p.id, x => { x.guion = { beats, vo: (r && r.vo_completa) || beats.map(b => b.vo).filter(Boolean).join(' ') }; x.voz.texto = x.guion.vo; });
 }
 async function agDirector(p) {
+  await cargarAprendizaje(p.marca);
   const beatsIA = p.guion.beats.filter(b => b.tipo !== 'real');
   const refs = (p.refs || []).map(r => `${r.id}: ${r.tipo} — ${r.nota || ''}`).join('\n') || '(ninguna)';
   const prompt = `${REGLAS_ADS}\n\nROL: Agente Director de arte. Convierte los beats de IA en un storyboard: un cuadro inicial por escena, listo para generar con un modelo de imagen y luego animar.\nReglas de imagen:\n- Prompts en INGLÉS, 60-120 palabras, cada uno abre con el bloque de estilo del formato.\n- Números, no adjetivos: lente en mm, encuadre, altura de cámara, temperatura de luz en K, hora del día, hex de colores clave.\n- Personajes: define cada uno una vez (edad, complexión, rasgos de cara, peinado, ropa exacta, personalidad, cómo se para). Su "prompt_hoja" pide una hoja de personaje de 3 vistas en una sola imagen (close-up frontal de la cara, 3/4 cuerpo completo, perfil), fondo neutro, misma ropa, para bloquear la cara.\n- Cada escena dice qué personajes salen (ids), su emoción e intención en ese momento, y la acción congelada en el instante inicial del clip.\n- El sujeto principal ocupa al menos 1/3 del ancho del cuadro. Sin texto, letreros legibles ni logos en la imagen.\n- Encadena: el cuadro de cada escena debe poder animarse hacia el siguiente.\n- Respeta las reglas de marca (lo que debe ser toma real no se genera).\nReferencias subidas por Eduardo (puedes asignarlas a escenas o personajes por id):\n${refs}\n\n${contexto(p)}\n\nBEATS DE IA:\n${JSON.stringify(beatsIA.map(b => ({ id: b.id, t0: b.t0, t1: b.t1, momento: b.momento, escena: b.escena, vo: b.vo })))}\n\nResponde SOLO JSON: {"personajes":[{"id":"p1","nombre":"","descripcion":"en español","prompt_hoja":"inglés","refs":[]}],"escenas":[{"beat_id":"","titulo":"3-5 palabras","descripcion":"en español","prompt_imagen":"inglés","personajes":["p1"],"refs":[],"emocion":""}]}`;
@@ -809,11 +939,13 @@ async function agDirector(p) {
   try { await agEditor(S.proyectos.get(p.id)); } catch (e) { toast('El editor jefe no pudo revisar: ' + (e.message || e.code)); }
 }
 async function agAnimador(p) {
+  await cargarAprendizaje(p.marca);
   const prompt = `${REGLAS_ADS}\n\nROL: Agente Animador. Escribe el prompt de video (imagen a video) de cada escena. Cada prompt en INGLÉS con 4 bloques en este orden:\nREFS: "The first frame is the provided image: begin on it with the same pose, expression, framing, light and location." (+ si hay transición: "End on the provided last frame.")\nSHOT: tipo de toma, lente en mm, UN solo movimiento de cámara simple (o cámara fija), duración en segundos, "one continuous shot, no cuts".\nACT: qué hace el personaje segundo a segundo, emoción e intención, cómo reacciona; si habla, su línea EXACTA entre comillas en español mexicano y cómo la dice (acento mexicano, velocidad, tono).\nLOCK: "Same characters, wardrobe, lighting and location as the first frame. Absolutely no subtitles, no captions, no text on screen, no logos."\nUna acción simple por clip: los movimientos complejos deforman. Duración = duración de la escena (3-15 s).\n\n${contexto(p)}\n\nPERSONAJES:\n${JSON.stringify(p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion })))}\nESCENAS:\n${JSON.stringify(p.escenas.map(e => { const b = p.guion.beats.find(bb => bb.id === e.beat_id) || {}; return { id: e.id, titulo: e.titulo, descripcion: e.descripcion, emocion: e.emocion, vo: b.vo, dur: e.dur, transicion: e.transicion }; }))}\n\nResponde SOLO JSON: {"escenas":[{"id":"","prompt_video":"","dur":5}]}`;
   const r = await agente('animador', prompt);
   await mutar(p.id, x => { for (const e of (r.escenas || [])) { const t = x.escenas.find(s => s.id === e.id); if (t) { t.prompt_video = e.prompt_video || t.prompt_video; if (e.dur) t.dur = Math.max(3, Math.min(15, Math.round(e.dur))); } } });
 }
 async function agRevisor(p, etapa) {
+  await cargarAprendizaje(p.marca);
   let images = [];
   if (etapa === 'storyboard' && S.sample) {
     try {
@@ -848,13 +980,13 @@ function refsDe(p, ids) { return (ids || []).map(id => (p.refs || []).find(r => 
 function refProducto(p) { return (p.refs || []).find(r => r.assetId && /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i.test(r.nota || '')) || null; }
 const MUESTRA_PRODUCTO = /frasco|gotero|pipeta|bote\b|botella|envase|empaque|producto|bottle|dropper|pipette|jar|package|product|herbasana|skinglow/i;
 
-async function generarHoja(pid, perId) {
+async function generarHoja(pid, perId, opts = {}) {
   const p = proyecto(); const per = p.personajes.find(x => x.id === perId); if (!per) return;
   const m = S.ajustes.modeloImg;
   const urls = [];
   for (const r of refsDe(p, per.refs)) urls.push(await urlParaKie(r));
   const prompt = `${p.formato === 'ugc' || p.formato === 'hibrido' ? 'Photorealistic casting photo, real skin texture, no beauty filter' : FORMATOS[p.formato].estilo}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
-  const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls, aspect_ratio: '16:9', resolution: S.ajustes.resImg, output_format: 'png' } });
+  const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls, aspect_ratio: '16:9', resolution: S.ajustes.resImg, output_format: 'png' }, _proyecto: pid, _escena: perId, _origen: opts.origen || (per.hoja && per.hoja.assetId ? 'regenerada' : 'nueva'), _usd: MODELOS_IMG[m].usd });
   await mutar(pid, x => { const q = x.personajes.find(y => y.id === perId); q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: m, usd: MODELOS_IMG[m].usd }; });
 }
 async function generarFrame(pid, escId, opts = {}) {
@@ -877,7 +1009,7 @@ async function generarFrame(pid, escId, opts = {}) {
   const prompt = editar
     ? `Edit the FIRST provided image. Change only this: ${opts.instruccion}. Keep everything else exactly as in the first image: same people, faces, ages, wardrobe, framing, camera angle, light and location.${notaOtras}${notaProducto} Photorealistic, vertical 9:16. No text, no captions, no added logos.`
     : `${e.prompt_imagen}${nombres.length ? ` Keep ${nombres.join(' and ')} exactly as in the character reference sheet (same face, hair, age and wardrobe).` : ''}${notaOtras}${notaProducto}${nombres.length > 1 ? ' Each action belongs to the character the scene names; match each person by face and wardrobe from their sheet, never swap roles.' : ''} Vertical 9:16 frame. No text, no captions, no added logos.`;
-  const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls.slice(0, MODELOS_IMG[m].maxRefs), aspect_ratio: '9:16', resolution: S.ajustes.resImg, output_format: 'png' } });
+  const t = await kie('crear_tarea', { model: m, input: { prompt, image_input: urls.slice(0, MODELOS_IMG[m].maxRefs), aspect_ratio: '9:16', resolution: S.ajustes.resImg, output_format: 'png' }, _proyecto: pid, _escena: escId, _origen: opts.origen || (e.frame && e.frame.assetId ? 'regenerada' : 'nueva'), _usd: MODELOS_IMG[m].usd });
   await mutar(pid, x => {
     const q = x.escenas.find(y => y.id === escId);
     if (q.frame && q.frame.assetId) q.historial = [{ assetId: q.frame.assetId, kieUrl: q.frame.kieUrl, kieAt: q.frame.kieAt, subido: q.frame.subido, fecha: Date.now() }].concat(q.historial || []).slice(0, 6);
@@ -886,9 +1018,10 @@ async function generarFrame(pid, escId, opts = {}) {
 }
 // ---- Chat de corrección con el director ----
 async function agCorrector(pid, escId, mensaje) {
+  await cargarAprendizaje((proyecto() || {}).marca);
   const p = proyecto(); const idx = p.escenas.findIndex(x => x.id === escId); const e = p.escenas[idx]; if (!e) return;
   await mutar(pid, x => { const q = x.escenas.find(y => y.id === escId); q.chat = (q.chat || []).concat([{ rol: 'tu', texto: mensaje, fecha: Date.now() }]); });
-  kie('aprender_regla', { marca: p.marca, mensaje, escena: e.titulo }).then(r => { if (r && r.regla) toast('Aprendí una regla para ' + (r.alcance === 'general' ? 'todas las marcas' : 'esta marca') + ': ' + r.regla, 8000); }).catch(() => {});
+  apr('aprender_regla', { marca: p.marca, mensaje, escena: e.titulo, proyecto: pid, escenaId: escId }).then(r => { if (r && r.regla) { toast('Aprendí una regla para ' + (r.alcance === 'general' ? 'todas las marcas' : 'esta marca') + ': ' + r.regla, 8000); trasRegla(p.marca, r.pendientes); } }).catch(() => {});
   let images = [];
   try {
     const lim = S.sample && await S.sample.limits();
@@ -911,8 +1044,8 @@ async function agCorrector(pid, escId, mensaje) {
     if (r.descripcion) q.descripcion = r.descripcion;
     q.chat.push({ rol: 'director', texto: (r.respuesta || 'Listo.') + (acc === 'editar' ? ' (Corrigiendo sobre el cuadro actual.)' : acc === 'regenerar' ? ' (Rehaciendo el cuadro con un prompt nuevo.)' : ''), fecha: Date.now() });
   });
-  if (acc === 'editar' && r.instruccion_edicion) await generarFrame(pid, escId, { editar: true, instruccion: r.instruccion_edicion });
-  else if (acc === 'regenerar') await generarFrame(pid, escId);
+  if (acc === 'editar' && r.instruccion_edicion) await generarFrame(pid, escId, { editar: true, instruccion: r.instruccion_edicion, origen: 'correccion' });
+  else if (acc === 'regenerar') await generarFrame(pid, escId, { origen: 'correccion' });
 }
 function panelCorreccion(p) {
   const idx = p.escenas.findIndex(x => x.id === S.corrigiendo); const e = p.escenas[idx]; if (!e) return null;
@@ -983,14 +1116,23 @@ async function qaImagen(pid, ruta, assetId, opts = {}) {
   const item = (p[ruta[0]] || []).find(y => y.id === ruta[1]); if (!item) return;
   const hojaId = !esHoja ? ((item.personajes || []).map(id => (p.personajes.find(y => y.id === id) || {}).hoja).find(h => h && h.assetId) || {}).assetId : null;
   const prod = !esHoja ? refProducto(p) : null;
-  const r = await kie('revisar_imagen', { assetId, hojaId, productoId: prod && MUESTRA_PRODUCTO.test((item.titulo || '') + ' ' + (item.descripcion || '') + ' ' + (item.prompt_imagen || '')) ? prod.assetId : null, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
+  const r = await apr('revisar_imagen', { proyecto: pid, escena: ruta[1], intento: item.qaIntentos || 0, assetId, hojaId, productoId: prod && MUESTRA_PRODUCTO.test((item.titulo || '') + ' ' + (item.descripcion || '') + ' ' + (item.prompt_imagen || '')) ? prod.assetId : null, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
   const intentos = (item.qaIntentos || 0);
+  if (r.aprendida && r.aprendida.regla) { toast('El revisor aprendió una regla: ' + r.aprendida.regla, 8000); trasRegla(p.marca, r.aprendida.pendientes); }
   await mutar(pid, x => setObj(x, ruta, o => { if (o.assetId === assetId) o.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas || [], intento: intentos }; }));
   if (r.ok) { if (intentos) await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (q) q.qaIntentos = 0; }); return; }
   if (intentos >= 2 || opts.soloRevisar) { toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Revísalo o corrígelo con el director.`, 9000); return; }
   toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Lo regenero corregido…`, 7000);
   await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (!q) return; q.qaIntentos = intentos + 1; const fix = ' FIX: ' + (r.correccion || r.problemas.join('; ')); const limpio = t => String(t || '').replace(/\s*FIX: [\s\S]*$/, ''); if (esHoja) q.prompt_hoja = limpio(q.prompt_hoja) + fix; else q.prompt_imagen = limpio(q.prompt_imagen) + fix; });
-  if (esHoja) await generarHoja(pid, ruta[1]); else await generarFrame(pid, ruta[1]);
+  if (esHoja) await generarHoja(pid, ruta[1], { origen: 'revisor' }); else await generarFrame(pid, ruta[1], { origen: 'revisor' });
+}
+// Cada 5 reglas nuevas, el editor del cerebro las consolida en el libro (en segundo plano).
+let consolidando = false;
+function trasRegla(marca, pendientes) {
+  S.apr.cargado = {};
+  if (consolidando || !(pendientes >= 5)) return;
+  consolidando = true;
+  apr('consolidar_reglas', { marca: marca || '' }).then(() => { toast('Consolidé las reglas nuevas en el libro del cerebro.', 6000); S.apr.cargado = {}; return cargarAprendizaje(marca, true); }).catch(() => {}).finally(() => { consolidando = false; render(); });
 }
 async function revisarCuadrosHechos(p, corregir) {
   const items = [...p.escenas.filter(e => e.frame && e.frame.estado === 'listo' && e.frame.assetId && !e.frame.qa).map(e => ['escenas', e.id, e.frame.assetId]),
@@ -1003,6 +1145,7 @@ async function revisarCuadrosHechos(p, corregir) {
 
 // ---- Editor jefe: revisa el storyboard antes de gastar en imágenes ----
 async function agEditor(p) {
+  await cargarAprendizaje(p.marca);
   const beats = p.guion.beats.map(b => ({ id: b.id, t: `${b.t0}-${b.t1}s`, vo: b.vo, texto: b.texto, tipo: b.tipo }));
   const escenas = p.escenas.map(e => ({ id: e.id, beat_id: e.beat_id, titulo: e.titulo, descripcion: e.descripcion, personajes: e.personajes, prompt_imagen: e.prompt_imagen }));
   const personajes = p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion, prompt_hoja: x.prompt_hoja }));
@@ -1134,6 +1277,7 @@ function etapaHecha(p, t) {
 function renderMain() {
   const m = $('#main'); m.replaceChildren();
   if (S.showAjustes) { m.append(vistaAjustes()); return; }
+  if (S.showApr) { m.append(vistaAprendizaje()); return; }
   if (S.showImportar) { m.append(vistaImportar()); return; }
   if (S.showCerebro) { m.append(vistaCerebro(S.showCerebro)); return; }
   m.append(...avisos());

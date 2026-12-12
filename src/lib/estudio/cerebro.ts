@@ -14,6 +14,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type Anthropic from '@anthropic-ai/sdk';
 import { anthropic, MODEL } from '@/lib/ai';
+import { agregarSuelta, catValida, registrarEvento, reglasVigentes, type ReglaVigente } from './aprendizaje';
 
 const MARCAS_SALUD = /herbasana|skinglow|salud|suplement|crema|piel/i;
 
@@ -37,14 +38,16 @@ const SUAVIZAR: Array<[RegExp, string]> = [
   [/\bbruis(?:e|ed|ing)\b/gi, 'slight'],
 ];
 
-export interface Reglas { general: string[]; marca: string[] }
+export interface Reglas { general: ReglaVigente[]; marca: ReglaVigente[] }
 
+/** Reglas que entran al prompt: libro consolidado + sueltas nuevas (marca y generales). */
 export async function cargarReglas(sb: SupabaseClient, userId: string, marca?: string): Promise<Reglas> {
-  const ids = ['general', ...(marca ? [marca] : [])];
-  const { data } = await sb.from('estudio_docs').select('id,data').eq('user_id', userId).eq('col', 'reglas').in('id', ids).eq('deleted', false);
-  const de = (id: string) => (((data ?? []).find((d) => d.id === id)?.data as { reglas?: Array<{ texto: string }> } | undefined)?.reglas ?? []).map((r) => r.texto);
-  return { general: de('general'), marca: marca ? de(marca) : [] };
+  const [general, deMarca] = await Promise.all([reglasVigentes(sb, userId, 'general'), marca ? reglasVigentes(sb, userId, marca) : Promise.resolve([])]);
+  return { general, marca: deMarca };
 }
+
+const LIMITE_PROMPT = 4800;
+const PIDE_PRODUCTO = /bottle|product|dropper|pipette|frasco|gotero|jar|cream|tube|package|label/i;
 
 export function compilarPrompt(prompt: string, o: { modelo: string; marca?: string; reglas?: Reglas }): string {
   if (!prompt) return prompt;
@@ -62,16 +65,26 @@ export function compilarPrompt(prompt: string, o: { modelo: string; marca?: stri
   if (salud) extra.push('HEALTH SAFETY: puffiness or swelling may be clearly visible when the shot is about it, but it must look natural and harmless; skin marks stay faint; never a wound, bite, rash, bruise, blood or medical injury.');
   if (esHoja) extra.push('CASTING: this person must instantly read as the target customer of the ad: slightly exaggerate their defining traits (for example a puffier face or rounder belly when the ad is about swelling) while staying realistic, natural and likable. Plain studio sheet, no phone, no device.');
   if (esVideo) extra.push('Keep anatomy natural (hands, fingers, faces); no morphing; no phone or screen interface appears.');
-  const reglas = [...(o.reglas?.general ?? []), ...(o.reglas?.marca ?? [])];
-  if (reglas.length) extra.push(`LEARNED RULES: ${reglas.slice(-15).join(' ')}`);
-  return `${p.trim()}\n\n${extra.join('\n')}`.slice(0, 4800);
+  // Reglas aprendidas: primero las de la marca, luego las generales; las de
+  // producto solo si la toma lo muestra. Entran completas hasta el límite.
+  const conProducto = PIDE_PRODUCTO.test(p);
+  const candidatas = [...(o.reglas?.marca ?? []), ...(o.reglas?.general ?? [])].filter((r) => r.categoria !== 'producto' || conProducto);
+  const base = `${p.trim()}\n\n${extra.join('\n')}`;
+  let libres = LIMITE_PROMPT - base.length - 20;
+  const usadas: string[] = [];
+  for (const r of candidatas) {
+    if (usadas.includes(r.texto)) continue;
+    if (r.texto.length + 1 > libres) continue;
+    usadas.push(r.texto); libres -= r.texto.length + 1;
+  }
+  return (usadas.length ? `${base}\nLEARNED RULES: ${usadas.join(' ')}` : base).slice(0, LIMITE_PROMPT);
 }
 
 // ---------------------------------------------------------------------------
 // Control de calidad visual
 // ---------------------------------------------------------------------------
 
-export interface RevisionImagen { ok: boolean; problemas: string[]; correccion: string }
+export interface RevisionImagen { ok: boolean; problemas: string[]; categorias: string[]; correccion: string }
 
 const QA = `Eres el control de calidad de un estudio de anuncios para Meta y TikTok. Revisas UNA imagen generada con IA antes de que se anime. Sé estricto con errores que un cliente notaría y no inventes problemas menores.
 
@@ -84,23 +97,24 @@ Falla si:
 - (Si te doy la hoja del personaje) la persona no se parece a la de la hoja.
 - Algo se ve claramente falso o ridículo para un anuncio realista (si el formato es realista).
 
-Responde SOLO JSON: {"ok": true|false, "problemas": ["en español, corto"], "correccion": "instrucción en INGLÉS para corregir el prompt, vacía si ok"}`;
+Responde SOLO JSON: {"ok": true|false, "problemas": ["en español, corto"], "categorias": ["una por problema: producto | personaje | anatomia | telefono_texto | accion | lesion | escena | estilo | otro"], "correccion": "instrucción en INGLÉS para corregir el prompt, vacía si ok"}`;
 
-export async function revisarImagen(o: { imagenUrl: string; descripcion: string; prompt: string; hojaUrl?: string | null; productoUrl?: string | null; marca?: string }): Promise<RevisionImagen> {
+export async function revisarImagen(o: { imagenUrl: string; descripcion: string; prompt: string; hojaUrl?: string | null; productoUrl?: string | null; marca?: string; reglas?: string[] }): Promise<RevisionImagen> {
   const contenido: Anthropic.Messages.ContentBlockParam[] = [
     { type: 'image', source: { type: 'url', url: o.imagenUrl } },
   ];
   if (o.hojaUrl) contenido.push({ type: 'text', text: 'Hoja del personaje (referencia de cara):' }, { type: 'image', source: { type: 'url', url: o.hojaUrl } });
   if (o.productoUrl) contenido.push({ type: 'text', text: 'Foto REAL del producto: si aparece en la imagen debe ser idéntico (forma, etiqueta, tapa, gotero), verse completo y de frente, y usarse bien (gotero: frasco vertical, gotas con la pipeta). Falla si no aparece cuando la toma lo pide, si está inventado o mal usado.' }, { type: 'image', source: { type: 'url', url: o.productoUrl } });
-  contenido.push({ type: 'text', text: `Marca: ${o.marca ?? '—'}\nLo que debe verse (toma): ${o.descripcion || '—'}\nPrompt usado: ${o.prompt.slice(0, 1500)}` });
+  contenido.push({ type: 'text', text: `Marca: ${o.marca ?? '—'}\nLo que debe verse (toma): ${o.descripcion || '—'}\nPrompt usado: ${o.prompt.slice(0, 1500)}${o.reglas?.length ? `\nReglas aprendidas que la imagen también debe cumplir (falla si rompe alguna):\n${o.reglas.slice(0, 40).map((r) => '- ' + r).join('\n')}` : ''}` });
   const msg = await anthropic().messages.create({ model: MODEL, max_tokens: 600, system: QA, messages: [{ role: 'user', content: contenido }] });
   const texto = msg.content.filter((c): c is Anthropic.Messages.TextBlock => c.type === 'text').map((c) => c.text).join('');
   const m = texto.match(/\{[\s\S]*\}/);
   try {
     const j = JSON.parse(m ? m[0] : texto) as Partial<RevisionImagen>;
-    return { ok: j.ok !== false, problemas: Array.isArray(j.problemas) ? j.problemas.slice(0, 5) : [], correccion: String(j.correccion ?? '') };
+    const problemas = Array.isArray(j.problemas) ? j.problemas.slice(0, 5) : [];
+    return { ok: j.ok !== false, problemas, categorias: problemas.map((_, i) => catValida(Array.isArray(j.categorias) ? j.categorias[i] : 'otro')), correccion: String(j.correccion ?? '') };
   } catch {
-    return { ok: true, problemas: [], correccion: '' };
+    return { ok: true, problemas: [], categorias: [], correccion: '' };
   }
 }
 
@@ -108,22 +122,20 @@ export async function revisarImagen(o: { imagenUrl: string; descripcion: string;
 // Memoria de correcciones
 // ---------------------------------------------------------------------------
 
-export async function aprenderRegla(sb: SupabaseClient, userId: string, o: { marca?: string; mensaje: string; escena?: string }): Promise<{ regla: string | null; alcance: string | null }> {
+export async function aprenderRegla(sb: SupabaseClient, userId: string, o: { marca?: string; mensaje: string; escena?: string; proyecto?: string; escenaId?: string }): Promise<{ regla: string | null; alcance: string | null; pendientes: number }> {
+  await registrarEvento(sb, userId, { marca: o.marca, proyecto: o.proyecto, escena: o.escenaId, tipo: 'correccion_manual', origen: 'eduardo', detalle: o.mensaje });
   const msg = await anthropic().messages.create({
     model: MODEL, max_tokens: 300,
-    system: `Eduardo corrige un cuadro de un anuncio generado con IA. Decide si su corrección revela una REGLA GENERAL que debe aplicarse a todas las imágenes futuras (por ejemplo "nunca mostrar la interfaz del teléfono", "el frasco siempre con la etiqueta de frente"), o si es solo un ajuste de esta toma. Responde SOLO JSON: {"general": true|false, "alcance": "general"|"marca", "regla": "la regla en INGLÉS, imperativa, una frase"}. "marca" si solo aplica a esta marca/producto.`,
+    system: `Eduardo corrige un cuadro de un anuncio generado con IA. Decide si su corrección revela una REGLA GENERAL que debe aplicarse a todas las imágenes futuras (por ejemplo "nunca mostrar la interfaz del teléfono", "el frasco siempre con la etiqueta de frente"), o si es solo un ajuste de esta toma. Responde SOLO JSON: {"general": true|false, "alcance": "general"|"marca", "categoria": "producto|personaje|anatomia|telefono_texto|accion|lesion|escena|estilo|otro", "regla": "la regla en INGLÉS, imperativa, una frase"}. "marca" si solo aplica a esta marca/producto.`,
     messages: [{ role: 'user', content: `Marca: ${o.marca ?? '—'}\nToma: ${o.escena ?? '—'}\nCorrección: ${o.mensaje}` }],
   });
   const texto = msg.content.filter((c): c is Anthropic.Messages.TextBlock => c.type === 'text').map((c) => c.text).join('');
-  let j: { general?: boolean; alcance?: string; regla?: string } = {};
-  try { j = JSON.parse((texto.match(/\{[\s\S]*\}/) ?? [texto])[0]); } catch { return { regla: null, alcance: null }; }
-  if (!j.general || !j.regla) return { regla: null, alcance: null };
+  let j: { general?: boolean; alcance?: string; categoria?: string; regla?: string } = {};
+  try { j = JSON.parse((texto.match(/\{[\s\S]*\}/) ?? [texto])[0]); } catch { return { regla: null, alcance: null, pendientes: 0 }; }
+  if (!j.general || !j.regla) return { regla: null, alcance: null, pendientes: 0 };
   const id = j.alcance === 'marca' && o.marca ? o.marca : 'general';
-  const { data } = await sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'reglas').eq('id', id).maybeSingle();
-  const reglas = ((data?.data as { reglas?: Array<{ texto: string; fecha: number; origen: string }> } | undefined)?.reglas ?? []);
-  if (!reglas.some((r) => r.texto.toLowerCase() === j.regla!.toLowerCase())) {
-    reglas.push({ texto: j.regla, fecha: Date.now(), origen: o.mensaje.slice(0, 200) });
-    await sb.from('estudio_docs').upsert({ user_id: userId, col: 'reglas', id, data: { reglas: reglas.slice(-40) }, deleted: false, updated_at: new Date().toISOString() });
-  }
-  return { regla: j.regla, alcance: id };
+  const categoria = catValida(j.categoria);
+  const r = await agregarSuelta(sb, userId, id, { texto: j.regla, fecha: Date.now(), origen: o.mensaje.slice(0, 200), categoria, fuente: 'eduardo' });
+  if (r.agregada) await registrarEvento(sb, userId, { marca: o.marca, proyecto: o.proyecto, escena: o.escenaId, tipo: 'regla', origen: 'eduardo', categoria, detalle: j.regla });
+  return { regla: j.regla, alcance: id, pendientes: r.pendientes };
 }
