@@ -84,6 +84,7 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
       let promptFinal: string | null = null;
       if (typeof datos.prompt === 'string' && !/elevenlabs/i.test(modelo)) {
         promptFinal = compilarPrompt(datos.prompt, { modelo, marca, reglas: await cargarReglas(sb, userId, marca) });
+        if (/seedream/i.test(modelo)) promptFinal = promptFinal.slice(0, 3000); // Seedream acepta hasta 3000 caracteres
         datos.prompt = promptFinal;
       }
       const d = await kieFetch<{ taskId: string }>(key, '/jobs/createTask', { method: 'POST', body: JSON.stringify({ model: modelo, input: datos }) });

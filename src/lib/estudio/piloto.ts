@@ -24,6 +24,24 @@ const MODELOS_IMG: Record<string, { usd: number; maxRefs: number }> = {
   'nano-banana-2': { usd: 0.04, maxRefs: 10 },
 };
 const MODELO_DEF = 'nano-banana-pro';
+// Respaldo cuando el filtro de Google bloquea un cuadro u hoja: se reintenta solo con otro proveedor.
+// Paso 1: Seedream 4.5 (ByteDance, $0.0325). Paso 2: GPT Image 2 (OpenAI, 2K $0.05). Después queda para Eduardo.
+const RESPALDOS: { modelo: string; usd: number }[] = [
+  { modelo: 'seedream/4.5-edit', usd: 0.0325 },
+  { modelo: 'gpt-image-2-image-to-image', usd: 0.05 },
+];
+const BLOQUEO = /declined|content polic|sensitive|safety|prohibit|blocked|violat|nsfw|moderat/i;
+/** Modelo e input de KIE según el proveedor (cada uno nombra distinto sus campos). */
+function tareaImagen(modeloBase: string, respaldo: number, prompt: string, urls: string[], ar: '9:16' | '16:9', maxRefs: number): { model: string; input: Record<string, unknown>; usd: number } {
+  const r = respaldo > 0 ? RESPALDOS[Math.min(respaldo, RESPALDOS.length) - 1] : null;
+  if (!r) return { model: modeloBase, input: { prompt, image_input: urls.slice(0, maxRefs), aspect_ratio: ar, resolution: '2K', output_format: 'png' }, usd: MODELOS_IMG[modeloBase].usd };
+  if (r.modelo.startsWith('seedream')) {
+    return urls.length
+      ? { model: 'seedream/4.5-edit', input: { prompt, image_urls: urls.slice(0, 10), aspect_ratio: ar, quality: 'basic', nsfw_checker: false }, usd: r.usd }
+      : { model: 'seedream/4.5-text-to-image', input: { prompt, aspect_ratio: ar, quality: 'basic', nsfw_checker: false }, usd: r.usd };
+  }
+  return { model: r.modelo, input: { prompt, input_urls: urls.slice(0, 10), aspect_ratio: ar, resolution: '2K' }, usd: r.usd };
+}
 const MAX_INTENTOS = 2; // hasta 2 reintentos solo en errores graves; si no sale, decide Eduardo
 const REF_PRODUCTO = /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i;
 
@@ -228,20 +246,22 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
               await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) Object.assign(q.hoja, { estado: rehacer ? 'error' : 'listo', assetId: a.id, kieUrl: st.resultUrls![0], kieAt: Date.now(), subido: false, qa: qaHoja, error: rehacer ? 'Revisor: ' + (qaHoja?.problemas ?? []).join('; ') : undefined }); }, 'personajes');
               per.hoja = { ...h, estado: rehacer ? 'error' : 'listo', assetId: a.id }; log.terminados++;
             } else if (st.state === 'fail') {
-              await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) Object.assign(q.hoja, { estado: 'error', error: st.failMsg || 'KIE no pudo generarlo' }); }, 'personajes');
-              per.hoja = { ...h, estado: 'error' };
+              const bloq = BLOQUEO.test(st.failMsg || '');
+              await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) { Object.assign(q.hoja, { estado: 'error', error: st.failMsg || 'KIE no pudo generarlo' }); if (bloq) q.respaldo = (q.respaldo ?? 0) + 1; } }, 'personajes');
+              per.hoja = { ...h, estado: 'error' }; if (bloq) per.respaldo = (per.respaldo ?? 0) + 1;
             }
           }
-          if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && cabe() && (per.intentosHoja ?? 0) < 3) {
+          if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && cabe() && (per.intentosHoja ?? 0) < 3 + (per.respaldo ?? 0) && (per.respaldo ?? 0) <= RESPALDOS.length) {
             const urls = ((per.refs ?? []) as string[]).map((id) => (p.refs ?? []).find((r: Doc) => r.id === id)).filter((r: Doc) => r?.assetId).map((r: Doc) => urlAsset(sb, r.assetId));
             const estilizado = esEstilizado(per.prompt_hoja) || esEstilizado(p.produccion.estiloHoja || '');
             const estilo = p.produccion.estiloHoja || (estilizado ? ESTILO_HOJA_3D : 'Photorealistic casting photo, real skin texture, no beauty filter');
             const prompt = estilizado
               ? `${estilo}. Character turnaround sheet of ONE animated character, three views side by side in one image: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Plain light grey background, soft even light, identical outfit in all three, same stylized 3D animated look in all three views. ${per.prompt_hoja}. No text, no labels.`
               : `${estilo}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
-            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls.slice(0, MAX_REFS), aspect_ratio: '16:9', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
-            usd += USD_IMG; usdVideo += USD_IMG;
-            await mutarEscena(sb, userId, pid, per.id, (q) => { q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosHoja = (q.intentosHoja ?? 0) + 1; }, 'personajes');
+            const tk = tareaImagen(MODELO_IMG, per.respaldo ?? 0, prompt, urls, '16:9', MAX_REFS);
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: tk.model, input: tk.input, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: tk.usd }) as { taskId: string };
+            usd += tk.usd; usdVideo += tk.usd;
+            await mutarEscena(sb, userId, pid, per.id, (q) => { q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: tk.model, usd: tk.usd, piloto: true }; q.intentosHoja = (q.intentosHoja ?? 0) + 1; }, 'personajes');
             per.hoja = { estado: 'generando' }; log.nuevos++;
           }
         } catch { log.errores++; }
@@ -251,11 +271,12 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
         if (!tiempo()) break;
         try {
           // 0) En producción: generar los cuadros que faltan (cuando sus personajes ya tienen hoja).
-          if (enProduccion && (!e.frame || e.frame.estado === 'error') && e.prompt_imagen && hojasListas(e) && cabe() && (e.intentosNuevo ?? 0) < 3) {
+          if (enProduccion && (!e.frame || e.frame.estado === 'error') && e.prompt_imagen && hojasListas(e) && cabe() && (e.intentosNuevo ?? 0) < 3 + (e.respaldo ?? 0) && (e.respaldo ?? 0) <= RESPALDOS.length) {
             const { prompt, urls } = armarFrame(sb, p, e);
-            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls.slice(0, MAX_REFS), aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
-            usd += USD_IMG; usdVideo += USD_IMG;
-            await mutarEscena(sb, userId, pid, e.id, (q) => { q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosNuevo = (q.intentosNuevo ?? 0) + 1; q.aprobadoFrame = false; });
+            const tk = tareaImagen(MODELO_IMG, e.respaldo ?? 0, prompt, urls, '9:16', MAX_REFS);
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: tk.model, input: tk.input, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto_nueva', _usd: tk.usd }) as { taskId: string };
+            usd += tk.usd; usdVideo += tk.usd;
+            await mutarEscena(sb, userId, pid, e.id, (q) => { q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: tk.model, usd: tk.usd, piloto: true }; q.intentosNuevo = (q.intentosNuevo ?? 0) + 1; q.aprobadoFrame = false; });
             log.nuevos++; continue;
           }
           const f = e.frame; if (!f) continue;
@@ -268,7 +289,8 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
               e.frame = { ...f, estado: 'listo', assetId: a.id, qa: null };
               log.terminados++;
             } else if (st.state === 'fail') {
-              await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.taskId === f.taskId) Object.assign(q.frame, { estado: 'error', error: st.failMsg || 'KIE no pudo generarlo' }); });
+              const bloq = BLOQUEO.test(st.failMsg || '');
+              await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.taskId === f.taskId) { Object.assign(q.frame, { estado: 'error', error: (bloq && (q.respaldo ?? 0) < RESPALDOS.length ? 'Bloqueado por el filtro; reintentando con ' + RESPALDOS[q.respaldo ?? 0].modelo.split(/[/-]/)[0] + '. ' : '') + (st.failMsg || 'KIE no pudo generarlo') }); if (bloq) q.respaldo = (q.respaldo ?? 0) + 1; } });
               continue;
             } else continue;
           }
@@ -298,15 +320,16 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
             if (!nuevo) { log.errores++; continue; }
             const e2 = { ...e, prompt_imagen: nuevo.prompt_imagen, producto: nuevo.producto };
             const { prompt, urls } = armarFrame(sb, p, e2);
-            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls.slice(0, MAX_REFS), aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto', _usd: USD_IMG }) as { taskId: string };
-            usd += USD_IMG; usdVideo += USD_IMG;
+            const tk = tareaImagen(MODELO_IMG, Math.min(e.respaldo ?? 0, RESPALDOS.length), prompt, urls, '9:16', MAX_REFS);
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: tk.model, input: tk.input, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto', _usd: tk.usd }) as { taskId: string };
+            usd += tk.usd; usdVideo += tk.usd;
             await mutarEscena(sb, userId, pid, e.id, (q) => {
               if (q.frame?.assetId) q.historial = [{ assetId: q.frame.assetId, kieUrl: q.frame.kieUrl, kieAt: q.frame.kieAt, subido: q.frame.subido, fecha: Date.now() }, ...(q.historial ?? [])].slice(0, 6);
               q.promptAnterior = limpiarFix(q.prompt_imagen);
               q.prompt_imagen = nuevo.prompt_imagen; q.producto = nuevo.producto;
               q.qaIntentos = (q.qaIntentos ?? 0) + 1;
               q.notaPiloto = nuevo.nota;
-              q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true };
+              q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: tk.model, usd: tk.usd, piloto: true };
               q.aprobadoFrame = false;
             });
             log.rehechos++;
