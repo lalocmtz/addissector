@@ -72,7 +72,11 @@ export function compilarPrompt(prompt: string, o: { modelo: string; marca?: stri
 
   extra.push('HARD RULES: the image is a real-world scene, NOT a screenshot: no phone frame, no camera app interface, no record button, no status bar, no on-screen captions, no watermark, no added text or logos.');
   if (salud) extra.push('HEALTH SAFETY: puffiness or swelling may be clearly visible when the shot is about it, but it must look natural and harmless; skin marks stay faint; never a wound, bite, rash, bruise, blood or medical injury.');
-  if (esHoja) extra.push('CASTING: this person must instantly read as the target customer of the ad: slightly exaggerate their defining traits (for example a puffier face or rounder belly when the ad is about swelling) while staying realistic, natural and likable. Plain studio sheet, no phone, no device.');
+  const estilizado = esEstilizado(p);
+  if (esHoja) extra.push(estilizado
+    ? 'CASTING: this character must instantly read as the target customer of the ad: slightly exaggerate their defining traits (for example a puffier face or rounder belly when the ad is about swelling) while staying in the SAME stylized 3D animated look in all three views, likable. It must look like an animated film character, never a photo of a real person. Plain sheet, no phone, no device.'
+    : 'CASTING: this person must instantly read as the target customer of the ad: slightly exaggerate their defining traits (for example a puffier face or rounder belly when the ad is about swelling) while staying realistic, natural and likable. Plain studio sheet, no phone, no device.');
+  extra.push('ANATOMY: every person has exactly two arms and two hands; each hand does one thing and is attached to a visible arm; never a third hand or extra fingers.');
   if (esVideo) extra.push('Keep anatomy natural (hands, fingers, faces); no morphing; no phone or screen interface appears.');
   // Reglas aprendidas: primero las de la marca, luego las generales; las de
   // producto solo si la toma lo muestra. Entran completas hasta el límite.
@@ -87,6 +91,11 @@ export function compilarPrompt(prompt: string, o: { modelo: string; marca?: stri
     usadas.push(r.texto); libres -= r.texto.length + 1;
   }
   return (usadas.length ? `${base}\nLEARNED RULES: ${usadas.join(' ')}` : base).slice(0, LIMITE_PROMPT);
+}
+
+/** El prompt pide un estilo animado o ilustrado (no foto). */
+export function esEstilizado(t: string): boolean {
+  return /pixar|3d anima|animated|animation style|cartoon|stylized|stylised|claymation|anime|disney|cg render/i.test(t || '') && !/photorealistic|photo-realistic|real photo/i.test((t || '').slice(0, 120));
 }
 
 // ---------------------------------------------------------------------------
@@ -105,15 +114,17 @@ CRÍTICO (se rehace):
 - Falta lo esencial de la toma: la acción o el sujeto principal no se ve, o se ve otra escena.
 - Teléfono enmarcando la imagen, interfaz de cámara, barra de estado, subtítulos o marcas de agua añadidos.
 - Anatomía rota evidente (dedos de más, cara deforme) en el sujeto principal.
+- MANOS Y EXTREMIDADES: cuenta las manos y brazos visibles de CADA persona antes de responder. Más de 2 manos o 2 brazos por persona, una mano que no sale de un brazo, o una mano sosteniendo algo mientras "las dos manos" hacen otra cosa = CRÍTICO, aunque el resto esté perfecto.
+- ESTILO EQUIVOCADO: el prompt o la hoja piden animación 3D tipo Pixar / ilustración y la imagen es una foto de persona real (o al revés). También si la hoja del personaje está en otro estilo que el pedido.
 - Algo que parezca herida, sangre o enfermedad grave, o una imagen engañosa (resultado médico falso).
 
 MENOR (solo nota, se aprueba):
 - Texto chico de la etiqueta con letras raras (se arregla en posproducción, no regenerando), iconos de la etiqueta distintos.
 - Diferencias leves con la hoja: tono de piel un poco distinto, pelo, ropa de otro color, complexión algo distinta, ojos.
-- Encuadre, ángulo, expresión, luz, estilo un poco distinto, fondo, extras en segundo plano.
+- Encuadre, ángulo, expresión, luz, fondo, extras en segundo plano (el tipo de render, foto vs animación, NO es menor).
 - La hinchazón o el cambio se nota menos de lo ideal pero se entiende.
 
-Responde SOLO JSON: {"problemas": ["en español, corto"], "gravedades": ["critico" | "menor", uno por problema], "categorias": ["una por problema: producto | personaje | anatomia | telefono_texto | accion | lesion | escena | estilo | otro"], "correccion": "instrucción en INGLÉS para corregir el prompt SOLO de lo crítico, vacía si no hay crítico"}`;
+Responde SOLO JSON: {"manos": "conteo por persona, p.ej. 'mujer: 2 manos, 2 brazos'", "estilo": "foto | animacion3d | ilustracion", "problemas": ["en español, corto"], "gravedades": ["critico" | "menor", uno por problema], "categorias": ["una por problema: producto | personaje | anatomia | telefono_texto | accion | lesion | escena | estilo | otro"], "correccion": "instrucción en INGLÉS para corregir el prompt SOLO de lo crítico, vacía si no hay crítico"}`;
 
 export async function revisarImagen(o: { imagenUrl: string; descripcion: string; prompt: string; hojaUrl?: string | null; productoUrl?: string | null; marca?: string; reglas?: string[] }): Promise<RevisionImagen> {
   const contenido: Anthropic.Messages.ContentBlockParam[] = [

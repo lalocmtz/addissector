@@ -12,7 +12,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type Anthropic from '@anthropic-ai/sdk';
 import { anthropic, MODEL } from '@/lib/ai';
 import { herramienta, guardarDesdeUrl, urlAsset } from './kie';
-import { cargarReglas, pideProducto } from './cerebro';
+import { cargarReglas, esEstilizado, pideProducto, revisarImagen } from './cerebro';
+
+const ESTILO_HOJA_3D = 'STYLE FIRST: Pixar-style 3D animated character, stylized CG render exactly like a modern animated feature film (big expressive eyes, smooth stylized skin, soft subsurface shading). This is NOT a photograph: not photorealistic, no real human, no real skin pores, no photo studio look';
 
 const COL = 'piloto';
 // Modelo de imagen por video: data.produccion.modeloImg (lo elige el botón "Producir storyboard"
@@ -214,8 +216,17 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
             const st = await herramienta(sb, userId, 'estado_tarea', { taskId: h.taskId }) as { state?: string; resultUrls?: string[]; failMsg?: string };
             if (st.state === 'success' && st.resultUrls?.[0]) {
               const a = await guardarDesdeUrl(sb, userId, st.resultUrls[0], 'image/png');
-              await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) Object.assign(q.hoja, { estado: 'listo', assetId: a.id, kieUrl: st.resultUrls![0], kieAt: Date.now(), subido: false, qa: null }); }, 'personajes');
-              per.hoja = { ...h, estado: 'listo', assetId: a.id }; log.terminados++;
+              // Hoja estilizada (Pixar/3D): revisar que no haya salido como foto de persona real.
+              let qaHoja: Doc | null = null;
+              if (esEstilizado(per.prompt_hoja) || esEstilizado(p.produccion?.estiloHoja || '')) {
+                try {
+                  const r = await revisarImagen({ imagenUrl: urlAsset(sb, a.id), descripcion: `Hoja de personaje (3 vistas) en ESTILO ANIMACIÓN 3D TIPO PIXAR, no foto. Crítico si parece fotografía de persona real, si las vistas son personas distintas o si hay manos o brazos de más. Personaje: ${per.descripcion || per.nombre || ''}`, prompt: per.prompt_hoja, marca: p.marca });
+                  qaHoja = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas, notas: r.notas };
+                } catch { qaHoja = null; }
+              }
+              const rehacer = qaHoja?.estado === 'falla' && (per.intentosHoja ?? 0) < 3;
+              await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) Object.assign(q.hoja, { estado: rehacer ? 'error' : 'listo', assetId: a.id, kieUrl: st.resultUrls![0], kieAt: Date.now(), subido: false, qa: qaHoja, error: rehacer ? 'Revisor: ' + (qaHoja?.problemas ?? []).join('; ') : undefined }); }, 'personajes');
+              per.hoja = { ...h, estado: rehacer ? 'error' : 'listo', assetId: a.id }; log.terminados++;
             } else if (st.state === 'fail') {
               await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) Object.assign(q.hoja, { estado: 'error', error: st.failMsg || 'KIE no pudo generarlo' }); }, 'personajes');
               per.hoja = { ...h, estado: 'error' };
@@ -223,7 +234,11 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
           }
           if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && cabe() && (per.intentosHoja ?? 0) < 3) {
             const urls = ((per.refs ?? []) as string[]).map((id) => (p.refs ?? []).find((r: Doc) => r.id === id)).filter((r: Doc) => r?.assetId).map((r: Doc) => urlAsset(sb, r.assetId));
-            const prompt = `${p.produccion.estiloHoja || 'Photorealistic casting photo, real skin texture, no beauty filter'}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
+            const estilizado = esEstilizado(per.prompt_hoja) || esEstilizado(p.produccion.estiloHoja || '');
+            const estilo = p.produccion.estiloHoja || (estilizado ? ESTILO_HOJA_3D : 'Photorealistic casting photo, real skin texture, no beauty filter');
+            const prompt = estilizado
+              ? `${estilo}. Character turnaround sheet of ONE animated character, three views side by side in one image: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Plain light grey background, soft even light, identical outfit in all three, same stylized 3D animated look in all three views. ${per.prompt_hoja}. No text, no labels.`
+              : `${estilo}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
             const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls.slice(0, MAX_REFS), aspect_ratio: '16:9', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
             usd += USD_IMG; usdVideo += USD_IMG;
             await mutarEscena(sb, userId, pid, per.id, (q) => { q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosHoja = (q.intentosHoja ?? 0) + 1; }, 'personajes');
