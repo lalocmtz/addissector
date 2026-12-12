@@ -21,7 +21,7 @@ export const CATEGORIAS = ['producto', 'personaje', 'anatomia', 'telefono_texto'
 export type Categoria = (typeof CATEGORIAS)[number];
 export const catValida = (c: unknown): Categoria => (CATEGORIAS as readonly string[]).includes(String(c)) ? (String(c) as Categoria) : 'otro';
 
-export type TipoEvento = 'generada' | 'qa_ok' | 'qa_falla' | 'regla' | 'correccion_manual' | 'consolidacion';
+export type TipoEvento = 'qa_nota' | 'generada' | 'qa_ok' | 'qa_falla' | 'regla' | 'correccion_manual' | 'consolidacion';
 
 export interface Evento {
   marca?: string | null; proyecto?: string | null; escena?: string | null;

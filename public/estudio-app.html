@@ -789,7 +789,7 @@ function vistaPiloto() {
   const tope = el('input', { type: 'number', min: '0', step: '1', value: pl ? pl.topeUsd : 5, style: 'width:90px' });
   return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
     el('h3', { style: 'margin:0' }, 'Piloto automático de correcciones'),
-    el('p', { class: 'note' }, 'Revisa y corrige solo los cuadros de todos tus videos, sin que entres a cada uno: termina los que se quedaron generando, revisa los nuevos y rehace los que fallaron (máx. 2 intentos; después quedan en rojo para ti). Cada arreglo reescribe el prompt y lo que aprende entra al libro de reglas. Nunca genera clips ni pasa del tope.'),
+    el('p', { class: 'note' }, 'Revisa y corrige solo los cuadros de todos tus videos, sin que entres a cada uno: termina los que se quedaron generando, revisa los nuevos y rehace solo los errores graves (1 reintento; si no sale, queda en rojo para ti; lo menor queda como nota). Cada arreglo reescribe el prompt y lo que aprende entra al libro de reglas. Nunca genera clips ni pasa del tope.'),
     !pl ? el('p', { class: 'muted' }, 'Cargando…') : el('div', null,
       el('p', null, el('b', null, pl.activo ? '● Encendido' : '○ Apagado'), ` · Gastado ${fmtUSD(pl.gastado || 0)} de ${fmtUSD(pl.topeUsd)} · ${pl.pendientes} por corregir · ${pl.sinRevisar} sin revisar · ${pl.generando} generando · ${pl.paraTi} esperan tu ojo`),
       pl.ultimoResumen ? el('p', { class: 'muted' }, 'Última vuelta: ' + pl.ultimoResumen) : null),
@@ -1163,10 +1163,10 @@ async function qaImagen(pid, ruta, assetId, opts = {}) {
   const r = await apr('revisar_imagen', { proyecto: pid, escena: ruta[1], intento: item.qaIntentos || 0, assetId, hojaId, productoId: prod && muestraProducto(item) ? prod.assetId : null, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
   const intentos = (item.qaIntentos || 0);
   if (r.aprendida && r.aprendida.regla) { toast('El revisor aprendió una regla: ' + r.aprendida.regla, 8000); trasRegla(p.marca, r.aprendida.pendientes); }
-  await mutar(pid, x => setObj(x, ruta, o => { if (o.assetId === assetId) o.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas || [], intento: intentos }; }));
+  await mutar(pid, x => setObj(x, ruta, o => { if (o.assetId === assetId) o.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas || [], notas: r.notas || [], intento: intentos }; }));
   if (r.ok) { if (intentos) await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (q) q.qaIntentos = 0; }); return; }
   if (p.produccion && p.produccion.activo && !esHoja && !opts.manual) return; // la corrige el piloto en el servidor, dentro del tope
-  if (intentos >= 2 || opts.soloRevisar) { toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Revísalo o corrígelo con el director.`, 9000); return; }
+  if (intentos >= 1 || opts.soloRevisar) { toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Revísalo o corrígelo con el director.`, 9000); return; }
   toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Lo regenero corregido…`, 7000);
   let nuevo = null;
   if (!esHoja) { try { nuevo = await apr('reescribir_prompt', { marca: p.marca, titulo: item.titulo, descripcion: item.descripcion, prompt: item.prompt_imagen, problemas: r.problemas, correccion: r.correccion, formato: p.formato, personajes: (item.personajes || []).map(id => p.personajes.find(y => y.id === id)).filter(Boolean).map(y => ({ nombre: y.nombre, descripcion: y.descripcion })) }); } catch (e) { nuevo = null; } }
@@ -1200,7 +1200,7 @@ async function producirStoryboard(p) {
   toast('Editor jefe corrigiendo prompts con lo que encontró el revisor…', 5000);
   await agEditor(S.proyectos.get(p.id) || p);
   const estiloHoja = p.formato === 'ugc' || p.formato === 'hibrido' || !FORMATOS[p.formato] ? 'Photorealistic casting photo, real skin texture, no beauty filter' : FORMATOS[p.formato].estilo;
-  await mutar(p.id, x => { x.produccion = { activo: true, desde: Date.now(), estiloHoja, terminado: false }; });
+  await mutar(p.id, x => { x.produccion = { activo: true, desde: Date.now(), estiloHoja, terminado: false, topeUsd: Math.round((x.escenas.length + x.personajes.length) * MODELOS_IMG['nano-banana-pro'].usd * 1.35 * 100) / 100 }; });
   let pl = S.piloto || await apr('piloto_estado', {});
   if (!pl.activo) pl = await apr('piloto_config', { activo: true });
   S.piloto = pl;
@@ -1456,7 +1456,7 @@ function estadoTag(o) {
   if (!o) return null;
   if (o.estado === 'listo' && o.qa && o.qa.estado === 'revisando') return el('span', { class: 'tagr run' }, 'revisando');
   if (o.estado === 'listo' && o.qa && o.qa.estado === 'falla') return el('span', { class: 'tagr err', title: (o.qa.problemas || []).join('; ') }, 'revisar: ' + ((o.qa.problemas || [])[0] || 'falla'));
-  if (o.estado === 'listo' && o.qa && o.qa.estado === 'ok') return el('span', { class: 'tagr ok', title: 'Revisado por el control de calidad' }, 'listo ✓');
+  if (o.estado === 'listo' && o.qa && o.qa.estado === 'ok') return el('span', { class: 'tagr ok', title: (o.qa.notas || []).length ? 'Notas menores (no se regenera): ' + o.qa.notas.join('; ') : 'Revisado por el control de calidad' }, (o.qa.notas || []).length ? 'listo ✓ · ' + o.qa.notas.length + ' nota' + (o.qa.notas.length > 1 ? 's' : '') : 'listo ✓');
   if (o.estado === 'listo') return el('span', { class: 'tagr ok' }, 'listo');
   if (o.estado === 'error') return el('span', { class: 'tagr err' }, 'error');
   return el('span', { class: 'tagr run', 'data-inicio': o.estado === 'descargando' ? null : o.inicio }, o.estado === 'descargando' ? 'bajando' : 'generando' + (o.inicio ? ' · ' + hace(o.inicio) : ''));
@@ -1512,12 +1512,12 @@ function vistaStory(p) {
       p.produccion && p.produccion.activo
         ? el('div', null,
             el('b', null, p.produccion.terminado ? '✓ Storyboard producido: revisa y aprueba los cuadros para animar.' : '● Produciendo en piloto automático'),
-            el('p', { class: 'note' }, p.produccion.terminado ? 'Los que siguen en rojo agotaron sus 2 intentos: corrígelos con el director o apruébalos si te sirven.' : 'Revisor y Editor jefe ya pasaron. El servidor genera las hojas y los cuadros, los revisa y rehace los que fallan (máx. 2 intentos), aunque cierres este video. Avanza cada minuto mientras tengas el Estudio abierto en alguna pestaña.'),
-            S.piloto ? el('p', { class: 'muted' }, `Gastado ${fmtUSD(S.piloto.gastado || 0)} de ${fmtUSD(S.piloto.topeUsd)}${S.piloto.ultimoResumen ? ' · ' + S.piloto.ultimoResumen : ''}`) : null,
+            el('p', { class: 'note' }, p.produccion.terminado ? 'Los que siguen en rojo tuvieron un error grave que no salió en el reintento: corrígelos con el director o apruébalos si te sirven.' : 'Revisor y Editor jefe ya pasaron. El servidor genera las hojas y los cuadros, los revisa y rehace solo los errores graves (1 reintento), aunque cierres este video. Avanza cada minuto mientras tengas el Estudio abierto en alguna pestaña.'),
+            S.piloto ? el('p', { class: 'muted' }, `Presupuesto de este video ${fmtUSD(p.produccion.topeUsd || 0)} · piloto: gastado ${fmtUSD(S.piloto.gastado || 0)} de ${fmtUSD(S.piloto.topeUsd)}${S.piloto.ultimoResumen ? ' · ' + S.piloto.ultimoResumen : ''}`) : null,
             el('div', { class: 'row' }, btn('Pausar producción', 'prod-pausa', () => mutar(p.id, x => { x.produccion = Object.assign({}, x.produccion, { activo: false }); }), 'btn sm')))
         : el('div', null,
             el('b', null, 'Producir storyboard (todo en automático)'),
-            el('p', { class: 'note' }, `Revisor → Editor jefe → hojas y cuadros → revisión y corrección, hasta que cada cuadro quede bien. Tú solo apruebas para animar. Máximo ≈ ${fmtUSD(prodN * MODELOS_IMG['nano-banana-pro'].usd * 1.6)} con correcciones, nunca más que el tope del piloto. No genera clips.`),
+            el('p', { class: 'note' }, `Revisor → Editor jefe → hojas y cuadros → revisión y corrección, hasta que cada cuadro quede bien. Tú solo apruebas para animar. Presupuesto de este video: ${fmtUSD(Math.round(prodN * MODELOS_IMG['nano-banana-pro'].usd * 1.35 * 100) / 100)} (cada imagen una vez + 1 reintento solo en errores graves). Lo menor (texto chico de la etiqueta, tono de piel, encuadre) queda como nota y se aprueba. No genera clips.`),
             btn('Producir storyboard', 'producir', () => producirStoryboard(p), 'btn pri'))));
     out.append(el('div', { class: 'row' }, el('h2', { class: 'h', style: 'flex:1' }, `Cuadros · ${p.escenas.length} escenas`),
       sinFrame.length ? btn(`Generar ${sinFrame.length} cuadros pendientes (≈ ${fmtUSD(sinFrame.length * MODELOS_IMG[S.ajustes.modeloImg].usd)})`, 'frames-todos', async () => { for (const e of sinFrame) await generarFrame(p.id, e.id); }, 'btn pri') : null,

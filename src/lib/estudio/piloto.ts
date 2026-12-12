@@ -17,7 +17,7 @@ import { cargarReglas, pideProducto } from './cerebro';
 const COL = 'piloto';
 const MODELO_IMG = 'nano-banana-pro';
 const USD_IMG = 0.09;
-const MAX_INTENTOS = 2;
+const MAX_INTENTOS = 1; // un solo reintento: si no sale, decide Eduardo
 const REF_PRODUCTO = /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i;
 
 export interface ConfigPiloto { activo: boolean; topeUsd: number; desde: string; lockHasta?: number; ultimaCorrida?: number; ultimoResumen?: string }
@@ -162,6 +162,14 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
       const p = fila.data as Doc; const pid = fila.id as string;
       const prod = refProducto(p);
       const enProduccion = !!p.produccion?.activo && c.activo;
+      // Presupuesto del video: lo que el piloto ya gastó en él desde que empezó a producirlo.
+      let usdVideo = 0;
+      const topeVideo = Number(p.produccion?.topeUsd) || Infinity;
+      if (p.produccion?.desde) {
+        const { data: ev } = await sb.from('estudio_eventos').select('usd').eq('user_id', userId).eq('proyecto', pid).eq('tipo', 'generada').in('origen', ['piloto', 'piloto_nueva']).gte('created_at', new Date(p.produccion.desde).toISOString());
+        usdVideo = (ev ?? []).reduce((a, x) => a + (Number(x.usd) || 0), 0);
+      }
+      const cabe = () => usd + USD_IMG <= c.topeUsd && usdVideo + USD_IMG <= topeVideo;
       // a) Hojas de personaje: terminar las que se generan y, en producción, crear las que faltan.
       for (const per of (p.personajes ?? []) as Doc[]) {
         if (!tiempo()) break;
@@ -178,11 +186,11 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
               per.hoja = { ...h, estado: 'error' };
             }
           }
-          if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && usd + USD_IMG <= c.topeUsd && (per.intentosHoja ?? 0) < 3) {
+          if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && cabe() && (per.intentosHoja ?? 0) < 3) {
             const urls = ((per.refs ?? []) as string[]).map((id) => (p.refs ?? []).find((r: Doc) => r.id === id)).filter((r: Doc) => r?.assetId).map((r: Doc) => urlAsset(sb, r.assetId));
             const prompt = `${p.produccion.estiloHoja || 'Photorealistic casting photo, real skin texture, no beauty filter'}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
             const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '16:9', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
-            usd += USD_IMG;
+            usd += USD_IMG; usdVideo += USD_IMG;
             await mutarEscena(sb, userId, pid, per.id, (q) => { q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosHoja = (q.intentosHoja ?? 0) + 1; }, 'personajes');
             per.hoja = { estado: 'generando' }; log.nuevos++;
           }
@@ -193,10 +201,10 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
         if (!tiempo()) break;
         try {
           // 0) En producción: generar los cuadros que faltan (cuando sus personajes ya tienen hoja).
-          if (enProduccion && (!e.frame || e.frame.estado === 'error') && e.prompt_imagen && hojasListas(e) && usd + USD_IMG <= c.topeUsd && (e.intentosNuevo ?? 0) < 3) {
+          if (enProduccion && (!e.frame || e.frame.estado === 'error') && e.prompt_imagen && hojasListas(e) && cabe() && (e.intentosNuevo ?? 0) < 3) {
             const { prompt, urls } = armarFrame(sb, p, e);
             const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
-            usd += USD_IMG;
+            usd += USD_IMG; usdVideo += USD_IMG;
             await mutarEscena(sb, userId, pid, e.id, (q) => { q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosNuevo = (q.intentosNuevo ?? 0) + 1; q.aprobadoFrame = false; });
             log.nuevos++; continue;
           }
@@ -215,6 +223,8 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
             } else continue;
           }
           const fr = e.frame;
+          // Revisar y rehacer solo en videos que pusiste a producir (los viejos no gastan nada).
+          if (!p.produccion?.activo) continue;
           // 2) Revisar los que no tienen QA (o se quedaron "revisando").
           if (fr.estado === 'listo' && fr.assetId && (!fr.qa || (fr.qa.estado === 'revisando' && Date.now() - (fr.kieAt ?? 0) > 180_000))) {
             const hoja = ((e.personajes ?? []) as string[]).map((id) => (p.personajes ?? []).find((y: Doc) => y.id === id)?.hoja).find((h: Doc) => h?.assetId);
@@ -222,23 +232,23 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
               proyecto: pid, escena: e.id, intento: e.qaIntentos ?? 0, assetId: fr.assetId, hojaId: hoja?.assetId ?? null,
               productoId: prod && muestraProducto(p, e) ? prod.assetId : null, marca: p.marca,
               descripcion: `${e.titulo || ''} — ${e.descripcion || ''}`, prompt: limpiarFix(e.prompt_imagen),
-            }) as { ok: boolean; problemas: string[]; correccion: string };
+            }) as { ok: boolean; problemas: string[]; correccion: string; notas?: string[] };
             const intento = e.qaIntentos ?? 0;
-            await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.assetId === fr.assetId) q.frame.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], intento, correccion: r.correccion ?? '', piloto: true }; if (r.ok) q.qaIntentos = 0; });
+            await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.assetId === fr.assetId) q.frame.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], notas: r.notas ?? [], intento, correccion: r.correccion ?? '', piloto: true }; if (r.ok) q.qaIntentos = 0; });
             fr.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], correccion: r.correccion ?? '' };
             log.revisados++; if (r.ok) log.ok++;
           }
           // 3) Rehacer los que fallaron, dentro del tope.
           if (fr.qa?.estado === 'falla' && fr.assetId && !e.aprobadoFrame) {
             if ((e.qaIntentos ?? 0) >= MAX_INTENTOS) { log.paraTi++; continue; }
-            if (!c.activo || usd + USD_IMG > c.topeUsd) continue;
+            if (!c.activo || !cabe()) continue;
             const personajes = ((e.personajes ?? []) as string[]).map((id) => (p.personajes ?? []).find((y: Doc) => y.id === id)).filter(Boolean).map((y: Doc) => ({ nombre: y.nombre, descripcion: y.descripcion }));
             const nuevo = await reescribirPrompt({ titulo: e.titulo, descripcion: e.descripcion, prompt: e.prompt_imagen, problemas: fr.qa.problemas ?? [], correccion: fr.qa.correccion, personajes, formato: p.formato, reglas: await reglasDe(p.marca) });
             if (!nuevo) { log.errores++; continue; }
             const e2 = { ...e, prompt_imagen: nuevo.prompt_imagen, producto: nuevo.producto };
             const { prompt, urls } = armarFrame(sb, p, e2);
             const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto', _usd: USD_IMG }) as { taskId: string };
-            usd += USD_IMG;
+            usd += USD_IMG; usdVideo += USD_IMG;
             await mutarEscena(sb, userId, pid, e.id, (q) => {
               if (q.frame?.assetId) q.historial = [{ assetId: q.frame.assetId, kieUrl: q.frame.kieUrl, kieAt: q.frame.kieAt, subido: q.frame.subido, fecha: Date.now() }, ...(q.historial ?? [])].slice(0, 6);
               q.promptAnterior = limpiarFix(q.prompt_imagen);

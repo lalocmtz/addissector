@@ -118,6 +118,7 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
       });
       const proyecto = input.proyecto ? String(input.proyecto) : null;
       const escena = input.escena ? String(input.escena) : null;
+      for (let i = 0; i < r.notas.length; i++) await registrarEvento(sb, userId, { marca, proyecto, escena, tipo: 'qa_nota', origen: 'revisor', categoria: r.notasCategorias[i] ?? 'otro', detalle: r.notas[i] });
       if (r.ok) {
         await registrarEvento(sb, userId, { marca, proyecto, escena, tipo: 'qa_ok', origen: 'revisor', detalle: input.intento ? `pasó al intento ${input.intento}` : 'a la primera' });
         return { ...r, aprendida: null };

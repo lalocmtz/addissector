@@ -93,20 +93,26 @@ export function compilarPrompt(prompt: string, o: { modelo: string; marca?: stri
 // Control de calidad visual
 // ---------------------------------------------------------------------------
 
-export interface RevisionImagen { ok: boolean; problemas: string[]; categorias: string[]; correccion: string }
+export interface RevisionImagen { ok: boolean; problemas: string[]; categorias: string[]; correccion: string; notas: string[]; notasCategorias: string[] }
 
-const QA = `Eres el control de calidad de un estudio de anuncios para Meta y TikTok. Revisas UNA imagen generada con IA antes de que se anime. Sé estricto con errores que un cliente notaría y no inventes problemas menores.
+const QA = `Eres el control de calidad de un estudio de anuncios para Meta y TikTok. Revisas UNA imagen generada con IA antes de que se anime. Regenerar cuesta dinero: solo pides rehacerla si el error es CRÍTICO. Lo demás lo anotas como menor y la imagen se aprueba.
 
-Falla si:
-- Se ve un teléfono enmarcando la imagen, la interfaz de la cámara, botones de grabar, barra de estado, o texto/subtítulos/marcas de agua añadidos.
-- Hay anatomía rota (dedos de más o fundidos, caras deformes, extremidades raras).
-- En salud o piel: algo que parezca herida, mordida, sarpullido, moretón o sangre. (La hinchazón visible está bien si la toma la pide; falla si la toma pide hinchazón o cambio drástico y no se nota.)
-- Con varios personajes: la acción la hace otro personaje distinto al que pide la toma.
-- La imagen no muestra lo que pide la toma (otra acción, otro lugar, falta el producto o la persona clave).
-- (Si te doy la hoja del personaje) la persona no se parece a la de la hoja.
-- Algo se ve claramente falso o ridículo para un anuncio realista (si el formato es realista).
+CRÍTICO (se rehace):
+- Producto mal usado o peligroso: frasco volcado, tirado, derramando, abierto mal, o el gotero cerca de ojos, nariz u oídos.
+- Personaje equivocado: otra persona distinta a la de la hoja (otro sexo, otra edad, otra complexión muy distinta), o un esqueleto/criatura cuando la toma pide a la persona.
+- El producto aparece dominando el cuadro en una toma que pide que no esté.
+- Falta lo esencial de la toma: la acción o el sujeto principal no se ve, o se ve otra escena.
+- Teléfono enmarcando la imagen, interfaz de cámara, barra de estado, subtítulos o marcas de agua añadidos.
+- Anatomía rota evidente (dedos de más, cara deforme) en el sujeto principal.
+- Algo que parezca herida, sangre o enfermedad grave, o una imagen engañosa (resultado médico falso).
 
-Responde SOLO JSON: {"ok": true|false, "problemas": ["en español, corto"], "categorias": ["una por problema: producto | personaje | anatomia | telefono_texto | accion | lesion | escena | estilo | otro"], "correccion": "instrucción en INGLÉS para corregir el prompt, vacía si ok"}`;
+MENOR (solo nota, se aprueba):
+- Texto chico de la etiqueta con letras raras (se arregla en posproducción, no regenerando), iconos de la etiqueta distintos.
+- Diferencias leves con la hoja: tono de piel un poco distinto, pelo, ropa de otro color, complexión algo distinta, ojos.
+- Encuadre, ángulo, expresión, luz, estilo un poco distinto, fondo, extras en segundo plano.
+- La hinchazón o el cambio se nota menos de lo ideal pero se entiende.
+
+Responde SOLO JSON: {"problemas": ["en español, corto"], "gravedades": ["critico" | "menor", uno por problema], "categorias": ["una por problema: producto | personaje | anatomia | telefono_texto | accion | lesion | escena | estilo | otro"], "correccion": "instrucción en INGLÉS para corregir el prompt SOLO de lo crítico, vacía si no hay crítico"}`;
 
 export async function revisarImagen(o: { imagenUrl: string; descripcion: string; prompt: string; hojaUrl?: string | null; productoUrl?: string | null; marca?: string; reglas?: string[] }): Promise<RevisionImagen> {
   const contenido: Anthropic.Messages.ContentBlockParam[] = [
@@ -119,11 +125,13 @@ export async function revisarImagen(o: { imagenUrl: string; descripcion: string;
   const texto = msg.content.filter((c): c is Anthropic.Messages.TextBlock => c.type === 'text').map((c) => c.text).join('');
   const m = texto.match(/\{[\s\S]*\}/);
   try {
-    const j = JSON.parse(m ? m[0] : texto) as Partial<RevisionImagen>;
-    const problemas = Array.isArray(j.problemas) ? j.problemas.slice(0, 5) : [];
-    return { ok: j.ok !== false, problemas, categorias: problemas.map((_, i) => catValida(Array.isArray(j.categorias) ? j.categorias[i] : 'otro')), correccion: String(j.correccion ?? '') };
+    const j = JSON.parse(m ? m[0] : texto) as { problemas?: string[]; gravedades?: string[]; categorias?: string[]; correccion?: string };
+    const todos = (Array.isArray(j.problemas) ? j.problemas : []).slice(0, 6).map((p, i) => ({ p: String(p), g: Array.isArray(j.gravedades) && /cr[ií]tic/i.test(String(j.gravedades[i])) ? 'critico' : 'menor', c: catValida(Array.isArray(j.categorias) ? j.categorias[i] : 'otro') }));
+    const crit = todos.filter((x) => x.g === 'critico');
+    const men = todos.filter((x) => x.g !== 'critico');
+    return { ok: crit.length === 0, problemas: crit.map((x) => x.p), categorias: crit.map((x) => x.c), correccion: crit.length ? String(j.correccion ?? '') : '', notas: men.map((x) => x.p), notasCategorias: men.map((x) => x.c) };
   } catch {
-    return { ok: true, problemas: [], categorias: [], correccion: '' };
+    return { ok: true, problemas: [], categorias: [], correccion: '', notas: [], notasCategorias: [] };
   }
 }
 
