@@ -1,0 +1,269 @@
+// =============================================================================
+// Estudio — piloto automático de correcciones.
+// Corre en el servidor, sin que el proyecto esté abierto: termina los cuadros
+// que se quedaron "generando", revisa los que no tienen QA y rehace los que
+// fallaron (máx. 2 intentos por cuadro) sin pasar del tope de gasto.
+// La corrección ya no pega "FIX: …" al prompt: un reescritor lo reescribe en
+// positivo y decide si el producto va o no en cuadro (y con eso, si se adjunta
+// la foto del frasco).
+// =============================================================================
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type Anthropic from '@anthropic-ai/sdk';
+import { anthropic, MODEL } from '@/lib/ai';
+import { herramienta, guardarDesdeUrl, urlAsset } from './kie';
+import { cargarReglas, pideProducto } from './cerebro';
+
+const COL = 'piloto';
+const MODELO_IMG = 'nano-banana-pro';
+const USD_IMG = 0.09;
+const MAX_INTENTOS = 2;
+const REF_PRODUCTO = /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i;
+
+export interface ConfigPiloto { activo: boolean; topeUsd: number; desde: string; lockHasta?: number; ultimaCorrida?: number; ultimoResumen?: string }
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Doc = any;
+
+export async function leerConfig(sb: SupabaseClient, userId: string): Promise<ConfigPiloto> {
+  const { data } = await sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', COL).eq('id', 'config').maybeSingle();
+  return { activo: false, topeUsd: 5, desde: new Date().toISOString(), ...((data?.data as Partial<ConfigPiloto>) ?? {}) };
+}
+async function guardarConfig(sb: SupabaseClient, userId: string, c: ConfigPiloto) {
+  await sb.from('estudio_docs').upsert({ user_id: userId, col: COL, id: 'config', data: c, deleted: false, updated_at: new Date().toISOString() });
+}
+
+export async function gastado(sb: SupabaseClient, userId: string, desde: string): Promise<number> {
+  const { data } = await sb.from('estudio_eventos').select('usd').eq('user_id', userId).eq('tipo', 'generada').in('origen', ['piloto', 'piloto_nueva']).gte('created_at', desde).limit(5000);
+  return Math.round((data ?? []).reduce((s, e) => s + (Number(e.usd) || 0), 0) * 100) / 100;
+}
+
+export async function estadoPiloto(sb: SupabaseClient, userId: string) {
+  const c = await leerConfig(sb, userId);
+  const usd = await gastado(sb, userId, c.desde);
+  const { data } = await sb.from('estudio_docs').select('id,data').eq('user_id', userId).eq('col', 'proyectos').eq('deleted', false);
+  let pendientes = 0, generando = 0, sinRevisar = 0, paraTi = 0;
+  const produccion = (data ?? []).filter((r) => (r.data as Doc)?.produccion?.activo).map((r) => ({ id: r.id, nombre: (r.data as Doc).nombre, terminado: !!(r.data as Doc).produccion.terminado }));
+  for (const r of data ?? []) for (const e of ((r.data as Doc)?.escenas ?? []) as Doc[]) {
+    const f = e.frame; if (!f) continue;
+    if (f.estado === 'generando') generando++;
+    else if (f.estado === 'listo' && f.assetId && (!f.qa || f.qa.estado === 'revisando')) sinRevisar++;
+    else if (f.qa?.estado === 'falla') { if ((e.qaIntentos ?? 0) < MAX_INTENTOS) pendientes++; else paraTi++; }
+  }
+  return { ...c, lockHasta: undefined, gastado: usd, produccion, pendientes, generando, sinRevisar, paraTi };
+}
+
+export async function configurarPiloto(sb: SupabaseClient, userId: string, o: { activo?: boolean; topeUsd?: number; reiniciar?: boolean }) {
+  const c = await leerConfig(sb, userId);
+  if (typeof o.activo === 'boolean') c.activo = o.activo;
+  if (typeof o.topeUsd === 'number' && o.topeUsd >= 0) c.topeUsd = Math.min(100, o.topeUsd);
+  if (o.reiniciar) c.desde = new Date().toISOString();
+  await guardarConfig(sb, userId, c);
+  return estadoPiloto(sb, userId);
+}
+
+// ---------------------------------------------------------------------------
+// Reescritor: de "lo que falló" a un prompt nuevo en positivo
+// ---------------------------------------------------------------------------
+
+const REESCRITOR = `Eres el director de arte de un estudio de anuncios con IA. Un revisor rechazó una imagen. Reescribe el prompt de imagen para que la siguiente salga bien a la primera.
+
+Reglas:
+- Inglés, una sola descripción visual en positivo de lo que SÍ está en cuadro (sujeto, acción, lugar, luz, encuadre, estilo).
+- NUNCA nombres lo que no debe salir (nada de "no bottle", "without phone", "remove the dropper"): nombrarlo hace que el modelo lo dibuje. Si algo sobraba, simplemente no lo menciones.
+- Si hay personajes con hoja, la figura principal ES ese personaje tal como su hoja (complexión, cara, piel, pelo, ropa). Si la toma pide otra cosa (esqueleto, órgano 3D) y además hay personaje, decide cuál manda según la descripción de la toma y dilo en "nota".
+- "producto": true solo si la toma necesita ver el producto (lo usa, lo sostiene, aparece como solución). En tomas de emoción, cara, cuerpo o historia: false.
+- Respeta las reglas aprendidas que te doy.
+- Corrige exactamente los problemas que señaló el revisor.
+
+Responde SOLO JSON: {"prompt_imagen": "...", "producto": true|false, "nota": "en español, qué cambiaste, 1 frase"}`;
+
+export async function reescribirPrompt(o: { titulo: string; descripcion: string; prompt: string; problemas: string[]; correccion?: string; personajes: { nombre: string; descripcion?: string }[]; formato?: string; reglas: string[] }): Promise<{ prompt_imagen: string; producto: boolean; nota: string } | null> {
+  const msg = await anthropic().messages.create({
+    model: MODEL, max_tokens: 900, system: REESCRITOR,
+    messages: [{ role: 'user', content: `Toma: ${o.titulo} — ${o.descripcion}\nFormato: ${o.formato ?? '—'}\nPersonajes con hoja: ${o.personajes.map((p) => `${p.nombre}${p.descripcion ? ` (${p.descripcion.slice(0, 200)})` : ''}`).join('; ') || 'ninguno'}\nPrompt anterior: ${limpiarFix(o.prompt).slice(0, 2500)}\nProblemas del revisor: ${o.problemas.join(' | ')}\nSugerencia del revisor: ${o.correccion ?? ''}\nReglas aprendidas:\n${o.reglas.slice(0, 30).map((r) => '- ' + r).join('\n')}` }],
+  });
+  const t = msg.content.filter((c): c is Anthropic.Messages.TextBlock => c.type === 'text').map((c) => c.text).join('');
+  const m = t.match(/\{[\s\S]*\}/);
+  try {
+    const j = JSON.parse(m ? m[0] : t) as { prompt_imagen?: string; producto?: boolean; nota?: string };
+    if (!j.prompt_imagen || j.prompt_imagen.length < 30) return null;
+    return { prompt_imagen: j.prompt_imagen.trim(), producto: !!j.producto, nota: String(j.nota ?? '') };
+  } catch { return null; }
+}
+
+export const limpiarFix = (t: string) => String(t || '').replace(/\s*FIX: [\s\S]*$/, '');
+
+// ---------------------------------------------------------------------------
+// Un paso del piloto
+// ---------------------------------------------------------------------------
+
+function refProducto(p: Doc) { return ((p.refs ?? []) as Doc[]).find((r) => r.assetId && REF_PRODUCTO.test(r.nota || '')) ?? null; }
+
+function muestraProducto(p: Doc, e: Doc): boolean {
+  if (typeof e.producto === 'boolean') return e.producto;
+  return pideProducto(`${e.titulo || ''} ${e.descripcion || ''} ${limpiarFix(e.prompt_imagen)}`);
+}
+
+/** Arma el prompt y las referencias igual que el Estudio (generarFrame). */
+function armarFrame(sb: SupabaseClient, p: Doc, e: Doc) {
+  const urls: string[] = [];
+  const nombres: string[] = [];
+  for (const id of e.personajes ?? []) {
+    const per = (p.personajes ?? []).find((y: Doc) => y.id === id);
+    if (per?.hoja?.assetId) urls.push(urlAsset(sb, per.hoja.assetId));
+    if (per?.nombre) nombres.push(per.nombre);
+  }
+  const otras = ((e.refsEscenas ?? []) as string[]).map((id) => (p.escenas ?? []).find((y: Doc) => y.id === id)).filter((y: Doc) => y && y.id !== e.id && y.frame?.assetId);
+  for (const y of otras) urls.push(urlAsset(sb, y.frame.assetId));
+  const prod = refProducto(p);
+  const conProducto = !!(prod && muestraProducto(p, e));
+  const extras = ((e.refs ?? []) as string[]).map((id) => (p.refs ?? []).find((r: Doc) => r.id === id)).filter((r: Doc) => r?.assetId && (conProducto || !prod || r.id !== prod.id));
+  if (conProducto && !extras.some((r: Doc) => r.id === prod.id)) extras.unshift(prod);
+  for (const r of extras) urls.push(urlAsset(sb, r.assetId));
+  const notaProducto = conProducto ? ' PRODUCT: the product must be an exact copy of the product reference photo (same bottle shape, size, colours, cap, dropper and label design), fully visible, in focus, label facing the camera. A dropper bottle stays upright; drops are dispensed only with its glass pipette held vertically over the glass.' : '';
+  const notaOtras = otras.length ? ' Use the reference frames from the other scenes to keep the same people, faces, wardrobe and location where they appear.' : '';
+  const prompt = `${limpiarFix(e.prompt_imagen)}${nombres.length ? ` Keep ${nombres.join(' and ')} exactly as in the character reference sheet (same face, body build, skin tone, hair and wardrobe).` : ''}${notaOtras}${notaProducto}${nombres.length > 1 ? ' Each action belongs to the character the scene names; never swap roles.' : ''} Vertical 9:16 frame. No text, no captions, no added logos.`;
+  return { prompt, urls: urls.slice(0, 8) };
+}
+
+/** Relee el proyecto justo antes de escribir y aplica el cambio a una escena (evita pisar lo que hizo el navegador). */
+async function mutarEscena(sb: SupabaseClient, userId: string, pid: string, escId: string, fn: (e: Doc, p: Doc) => void, lista: 'escenas' | 'personajes' = 'escenas') {
+  const { data } = await sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'proyectos').eq('id', pid).maybeSingle();
+  if (!data) return;
+  const p = data.data as Doc;
+  const e = (p[lista] ?? []).find((y: Doc) => y.id === escId); if (!e) return;
+  fn(e, p); p.actualizado = Date.now();
+  await sb.from('estudio_docs').update({ data: p, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('col', 'proyectos').eq('id', pid);
+}
+
+export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?: number; forzar?: boolean } = {}) {
+  const t0 = Date.now();
+  const maxMs = o.maxMs ?? 50_000;
+  const c = await leerConfig(sb, userId);
+  if (!c.activo && !o.forzar) return { apagado: true, resumen: 'El piloto está apagado.' };
+  if (c.lockHasta && c.lockHasta > Date.now()) return { corriendo: true, resumen: 'Ya hay una corrida en curso.' };
+  c.lockHasta = Date.now() + maxMs + 15_000; await guardarConfig(sb, userId, c);
+  const log = { nuevos: 0, terminados: 0, revisados: 0, ok: 0, rehechos: 0, paraTi: 0, errores: 0 };
+  let usd = await gastado(sb, userId, c.desde);
+  const reglasPorMarca = new Map<string, string[]>();
+  const reglasDe = async (marca?: string) => {
+    const k = marca ?? '';
+    if (!reglasPorMarca.has(k)) { const r = await cargarReglas(sb, userId, marca); reglasPorMarca.set(k, [...r.marca, ...r.general].map((x) => x.texto)); }
+    return reglasPorMarca.get(k)!;
+  };
+  const tiempo = () => Date.now() - t0 < maxMs;
+  try {
+    const { data: filas } = await sb.from('estudio_docs').select('id,data,updated_at').eq('user_id', userId).eq('col', 'proyectos').eq('deleted', false).order('updated_at', { ascending: false });
+    for (const fila of filas ?? []) {
+      if (!tiempo()) break;
+      // Si alguien lo está editando en este momento, se deja para la siguiente vuelta.
+      if (!o.forzar && Date.now() - new Date(fila.updated_at as string).getTime() < 30_000) continue;
+      const p = fila.data as Doc; const pid = fila.id as string;
+      const prod = refProducto(p);
+      const enProduccion = !!p.produccion?.activo && c.activo;
+      // a) Hojas de personaje: terminar las que se generan y, en producción, crear las que faltan.
+      for (const per of (p.personajes ?? []) as Doc[]) {
+        if (!tiempo()) break;
+        try {
+          const h = per.hoja;
+          if (h?.estado === 'generando' && h.taskId && Date.now() - (h.inicio ?? 0) > 60_000) {
+            const st = await herramienta(sb, userId, 'estado_tarea', { taskId: h.taskId }) as { state?: string; resultUrls?: string[]; failMsg?: string };
+            if (st.state === 'success' && st.resultUrls?.[0]) {
+              const a = await guardarDesdeUrl(sb, userId, st.resultUrls[0], 'image/png');
+              await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) Object.assign(q.hoja, { estado: 'listo', assetId: a.id, kieUrl: st.resultUrls![0], kieAt: Date.now(), subido: false, qa: null }); }, 'personajes');
+              per.hoja = { ...h, estado: 'listo', assetId: a.id }; log.terminados++;
+            } else if (st.state === 'fail') {
+              await mutarEscena(sb, userId, pid, per.id, (q) => { if (q.hoja?.taskId === h.taskId) Object.assign(q.hoja, { estado: 'error', error: st.failMsg || 'KIE no pudo generarlo' }); }, 'personajes');
+              per.hoja = { ...h, estado: 'error' };
+            }
+          }
+          if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && usd + USD_IMG <= c.topeUsd && (per.intentosHoja ?? 0) < 3) {
+            const urls = ((per.refs ?? []) as string[]).map((id) => (p.refs ?? []).find((r: Doc) => r.id === id)).filter((r: Doc) => r?.assetId).map((r: Doc) => urlAsset(sb, r.assetId));
+            const prompt = `${p.produccion.estiloHoja || 'Photorealistic casting photo, real skin texture, no beauty filter'}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '16:9', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
+            usd += USD_IMG;
+            await mutarEscena(sb, userId, pid, per.id, (q) => { q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosHoja = (q.intentosHoja ?? 0) + 1; }, 'personajes');
+            per.hoja = { estado: 'generando' }; log.nuevos++;
+          }
+        } catch { log.errores++; }
+      }
+      const hojasListas = (e: Doc) => ((e.personajes ?? []) as string[]).every((id) => { const per = (p.personajes ?? []).find((y: Doc) => y.id === id); return !per || per.hoja?.estado === 'listo'; });
+      for (const e of (p.escenas ?? []) as Doc[]) {
+        if (!tiempo()) break;
+        try {
+          // 0) En producción: generar los cuadros que faltan (cuando sus personajes ya tienen hoja).
+          if (enProduccion && (!e.frame || e.frame.estado === 'error') && e.prompt_imagen && hojasListas(e) && usd + USD_IMG <= c.topeUsd && (e.intentosNuevo ?? 0) < 3) {
+            const { prompt, urls } = armarFrame(sb, p, e);
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
+            usd += USD_IMG;
+            await mutarEscena(sb, userId, pid, e.id, (q) => { q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosNuevo = (q.intentosNuevo ?? 0) + 1; q.aprobadoFrame = false; });
+            log.nuevos++; continue;
+          }
+          const f = e.frame; if (!f) continue;
+          // 1) Terminar cuadros que se quedaron generando (el navegador estaba cerrado).
+          if (f.estado === 'generando' && f.taskId && Date.now() - (f.inicio ?? 0) > 60_000 && !/video|seedance|kling|omni/i.test(f.modelo ?? '')) {
+            const st = await herramienta(sb, userId, 'estado_tarea', { taskId: f.taskId }) as { state?: string; resultUrls?: string[]; failMsg?: string; creditsConsumed?: number };
+            if (st.state === 'success' && st.resultUrls?.[0]) {
+              const a = await guardarDesdeUrl(sb, userId, st.resultUrls[0], 'image/png');
+              await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.taskId === f.taskId) Object.assign(q.frame, { estado: 'listo', assetId: a.id, kieUrl: st.resultUrls![0], kieAt: Date.now(), subido: false, lastFrame: null, creditos: st.creditsConsumed ?? null, qa: null }); });
+              e.frame = { ...f, estado: 'listo', assetId: a.id, qa: null };
+              log.terminados++;
+            } else if (st.state === 'fail') {
+              await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.taskId === f.taskId) Object.assign(q.frame, { estado: 'error', error: st.failMsg || 'KIE no pudo generarlo' }); });
+              continue;
+            } else continue;
+          }
+          const fr = e.frame;
+          // 2) Revisar los que no tienen QA (o se quedaron "revisando").
+          if (fr.estado === 'listo' && fr.assetId && (!fr.qa || (fr.qa.estado === 'revisando' && Date.now() - (fr.kieAt ?? 0) > 180_000))) {
+            const hoja = ((e.personajes ?? []) as string[]).map((id) => (p.personajes ?? []).find((y: Doc) => y.id === id)?.hoja).find((h: Doc) => h?.assetId);
+            const r = await herramienta(sb, userId, 'revisar_imagen', {
+              proyecto: pid, escena: e.id, intento: e.qaIntentos ?? 0, assetId: fr.assetId, hojaId: hoja?.assetId ?? null,
+              productoId: prod && muestraProducto(p, e) ? prod.assetId : null, marca: p.marca,
+              descripcion: `${e.titulo || ''} — ${e.descripcion || ''}`, prompt: limpiarFix(e.prompt_imagen),
+            }) as { ok: boolean; problemas: string[]; correccion: string };
+            const intento = e.qaIntentos ?? 0;
+            await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.assetId === fr.assetId) q.frame.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], intento, correccion: r.correccion ?? '', piloto: true }; if (r.ok) q.qaIntentos = 0; });
+            fr.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], correccion: r.correccion ?? '' };
+            log.revisados++; if (r.ok) log.ok++;
+          }
+          // 3) Rehacer los que fallaron, dentro del tope.
+          if (fr.qa?.estado === 'falla' && fr.assetId && !e.aprobadoFrame) {
+            if ((e.qaIntentos ?? 0) >= MAX_INTENTOS) { log.paraTi++; continue; }
+            if (!c.activo || usd + USD_IMG > c.topeUsd) continue;
+            const personajes = ((e.personajes ?? []) as string[]).map((id) => (p.personajes ?? []).find((y: Doc) => y.id === id)).filter(Boolean).map((y: Doc) => ({ nombre: y.nombre, descripcion: y.descripcion }));
+            const nuevo = await reescribirPrompt({ titulo: e.titulo, descripcion: e.descripcion, prompt: e.prompt_imagen, problemas: fr.qa.problemas ?? [], correccion: fr.qa.correccion, personajes, formato: p.formato, reglas: await reglasDe(p.marca) });
+            if (!nuevo) { log.errores++; continue; }
+            const e2 = { ...e, prompt_imagen: nuevo.prompt_imagen, producto: nuevo.producto };
+            const { prompt, urls } = armarFrame(sb, p, e2);
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto', _usd: USD_IMG }) as { taskId: string };
+            usd += USD_IMG;
+            await mutarEscena(sb, userId, pid, e.id, (q) => {
+              if (q.frame?.assetId) q.historial = [{ assetId: q.frame.assetId, kieUrl: q.frame.kieUrl, kieAt: q.frame.kieAt, subido: q.frame.subido, fecha: Date.now() }, ...(q.historial ?? [])].slice(0, 6);
+              q.promptAnterior = limpiarFix(q.prompt_imagen);
+              q.prompt_imagen = nuevo.prompt_imagen; q.producto = nuevo.producto;
+              q.qaIntentos = (q.qaIntentos ?? 0) + 1;
+              q.notaPiloto = nuevo.nota;
+              q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true };
+              q.aprobadoFrame = false;
+            });
+            log.rehechos++;
+          }
+        } catch { log.errores++; }
+      }
+      // ¿Terminó la producción de este storyboard? (todo bien o esperando a Eduardo)
+      if (p.produccion?.activo && !p.produccion.terminado) {
+        const { data: fresco } = await sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'proyectos').eq('id', pid).maybeSingle();
+        const esc = ((fresco?.data as Doc)?.escenas ?? []) as Doc[];
+        const listo = esc.length > 0 && esc.every((e) => e.frame?.qa?.estado === 'ok' || (e.frame?.qa?.estado === 'falla' && (e.qaIntentos ?? 0) >= MAX_INTENTOS) || e.aprobadoFrame);
+        if (listo && fresco) { const d = fresco.data as Doc; d.produccion = { ...d.produccion, terminado: true, fin: Date.now() }; await sb.from('estudio_docs').update({ data: d, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('col', 'proyectos').eq('id', pid); }
+      }
+    }
+  } finally {
+    const resumen = `Mandé ${log.nuevos} nuevas, terminé ${log.terminados}, revisé ${log.revisados} (${log.ok} bien), rehice ${log.rehechos}, ${log.paraTi} esperan tu ojo. Gastado $${usd.toFixed(2)} de $${c.topeUsd}.`;
+    const c2 = await leerConfig(sb, userId);
+    await guardarConfig(sb, userId, { ...c2, lockHasta: 0, ultimaCorrida: Date.now(), ultimoResumen: resumen });
+  }
+  return { ...log, gastado: Math.round(usd * 100) / 100, tope: c.topeUsd, activo: c.activo };
+}

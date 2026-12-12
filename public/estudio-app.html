@@ -784,8 +784,44 @@ function ganadoresTexto(p) {
 
 // ---- Pantalla: Aprendizaje y ganadores ----
 const CAT_NOMBRE = { producto: 'Producto', personaje: 'Personaje', anatomia: 'Anatomía', telefono_texto: 'Teléfono / texto', accion: 'Acción equivocada', lesion: 'Lesión', escena: 'Escena', estilo: 'Estilo', guion: 'Guion', otro: 'Otro' };
+function vistaPiloto() {
+  const pl = S.piloto;
+  const tope = el('input', { type: 'number', min: '0', step: '1', value: pl ? pl.topeUsd : 5, style: 'width:90px' });
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+    el('h3', { style: 'margin:0' }, 'Piloto automático de correcciones'),
+    el('p', { class: 'note' }, 'Revisa y corrige solo los cuadros de todos tus videos, sin que entres a cada uno: termina los que se quedaron generando, revisa los nuevos y rehace los que fallaron (máx. 2 intentos; después quedan en rojo para ti). Cada arreglo reescribe el prompt y lo que aprende entra al libro de reglas. Nunca genera clips ni pasa del tope.'),
+    !pl ? el('p', { class: 'muted' }, 'Cargando…') : el('div', null,
+      el('p', null, el('b', null, pl.activo ? '● Encendido' : '○ Apagado'), ` · Gastado ${fmtUSD(pl.gastado || 0)} de ${fmtUSD(pl.topeUsd)} · ${pl.pendientes} por corregir · ${pl.sinRevisar} sin revisar · ${pl.generando} generando · ${pl.paraTi} esperan tu ojo`),
+      pl.ultimoResumen ? el('p', { class: 'muted' }, 'Última vuelta: ' + pl.ultimoResumen) : null),
+    el('div', { class: 'row' }, el('span', null, 'Tope USD:'), tope,
+      btn(pl && pl.activo ? 'Apagar' : 'Encender', 'piloto-onoff', async () => { S.piloto = await apr('piloto_config', { activo: !(pl && pl.activo), topeUsd: Number(tope.value) || 0 }); if (S.piloto.activo) pilotoTick(true); }, pl && pl.activo ? 'btn' : 'btn pri'),
+      btn('Guardar tope', 'piloto-tope', async () => { S.piloto = await apr('piloto_config', { topeUsd: Number(tope.value) || 0 }); toast('Tope guardado.'); }, 'btn'),
+      btn('Reiniciar contador', 'piloto-reset', async () => { S.piloto = await apr('piloto_config', { reiniciar: true }); }, 'btn'),
+      btn('Correr una vuelta ahora', 'piloto-correr', async () => { const r = await apr('piloto_paso', {}); toast(r.resumen || `Revisé ${r.revisados}, rehice ${r.rehechos}.`, 7000); S.piloto = await apr('piloto_estado', {}); }, 'btn')));
+}
+function vistaSerie(mt) {
+  const s = (mt && mt.serie) || [];
+  if (!s.length) return null;
+  return el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:6px' },
+    el('h3', { style: 'margin:0' }, 'Día a día'),
+    el('p', { class: 'note' }, 'La tasa de corrección y el costo por cuadro bueno deben ir bajando conforme el libro de reglas aprende.'),
+    el('table', { class: 'tabla', style: 'width:100%;font-size:13px;border-collapse:collapse' },
+      el('tr', null, ...['Día', 'Imágenes', '% que fueron corrección', 'USD', 'USD por cuadro bueno'].map(h => el('th', { style: 'text-align:left;padding:4px' }, h))),
+      ...s.slice(-14).reverse().map(d => el('tr', null, ...[d.dia, d.generadas, d.tasaCorreccion + '%', fmtUSD(d.usd), d.costoCuadroBueno == null ? '—' : fmtUSD(d.costoCuadroBueno)].map(c => el('td', { style: 'padding:4px;border-top:1px solid var(--line, #ddd)' }, String(c)))))));
+}
+// Mientras el Estudio esté abierto en cualquier pestaña (aunque estés en otro video o en otra app),
+// cada minuto el servidor da una vuelta del piloto. No hace falta abrir cada proyecto.
+let pilotoCorriendo = false;
+async function pilotoTick(forzar) {
+  if (pilotoCorriendo || !S.mcp) return;
+  if (!forzar && !(S.piloto && S.piloto.activo)) return;
+  pilotoCorriendo = true;
+  try { await apr('piloto_paso', {}); S.piloto = await apr('piloto_estado', {}); if (S.showApr) render(); } catch (e) { /* siguiente vuelta */ }
+  finally { pilotoCorriendo = false; }
+}
 async function abrirAprendizaje() {
   const marca = S.marcaActiva !== '*' ? S.marcaActiva : '';
+  try { S.piloto = await apr('piloto_estado', {}); } catch (e) { S.piloto = null; }
   try { S.apr.metricas = await apr('metricas', { marca }); } catch (e) { S.apr.metricas = { error: errMsg(e) }; }
   await cargarAprendizaje(marca, true);
   render();
@@ -860,7 +896,9 @@ function vistaAprendizaje() {
 
   return el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
     el('div', { class: 'row' }, el('h1', { style: 'flex:1' }, 'Aprendizaje y ganadores'), btn('Actualizar', 'apr-refrescar', abrirAprendizaje, 'btn'), el('button', { class: 'btn', onclick: () => { S.showApr = false; render(); } }, '← Volver')),
+    vistaPiloto(),
     tablero,
+    vistaSerie(mt),
     marca ? vistaLibro(marca, `Libro de reglas de ${marcaDe(marca).nombre}`) : null,
     vistaLibro('general', 'Libro de reglas generales (todas las marcas)'),
     biblioteca);
@@ -979,6 +1017,11 @@ function refsDe(p, ids) { return (ids || []).map(id => (p.refs || []).find(r => 
 // Foto real del producto del proyecto (frasco, empaque, bote…).
 function refProducto(p) { return (p.refs || []).find(r => r.assetId && /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i.test(r.nota || '')) || null; }
 const MUESTRA_PRODUCTO = /frasco|gotero|pipeta|bote\b|botella|envase|empaque|producto|bottle|dropper|pipette|jar|package|product|herbasana|skinglow/i;
+// "No bottles, products…" o un "FIX: el frasco aparece…" NO piden el producto: antes pegaban la foto del frasco y salía igual.
+const NEGACION_PROD = /\b(?:no|not|never|without|nothing|sin|nada de|ningún|ninguna|nunca|remove|quita[r]?|elimina[r]?)\b[^.;:\n]*/gi;
+const sinFix = t => String(t || '').replace(/\s*FIX: [\s\S]*$/, '');
+function pideProd(texto) { return MUESTRA_PRODUCTO.test(sinFix(texto).replace(NEGACION_PROD, ' ')); }
+function muestraProducto(e, extra) { if (typeof e.producto === 'boolean') return e.producto; return pideProd(`${e.titulo || ''} ${e.descripcion || ''} ${sinFix(e.prompt_imagen)} ${extra || ''}`); }
 
 async function generarHoja(pid, perId, opts = {}) {
   const p = proyecto(); const per = p.personajes.find(x => x.id === perId); if (!per) return;
@@ -1000,7 +1043,8 @@ async function generarFrame(pid, escId, opts = {}) {
   for (const y of otras) urls.push(await urlParaKie(y.frame));
   const refsEsc = refsDe(p, e.refs);
   const prod = refProducto(p);
-  const conProducto = !!(prod && MUESTRA_PRODUCTO.test(`${e.titulo || ''} ${e.descripcion || ''} ${e.prompt_imagen || ''} ${opts.instruccion || ''}`));
+  const conProducto = !!(prod && muestraProducto(e, opts.instruccion));
+  if (!conProducto && prod) { const k = refsEsc.findIndex(r => r.id === prod.id); if (k >= 0) refsEsc.splice(k, 1); }
   if (conProducto && !refsEsc.some(r => r.id === prod.id)) refsEsc.unshift(prod);
   for (const r of refsEsc) urls.push(await urlParaKie(r));
   const notaProducto = conProducto ? ' PRODUCT: the product must be an exact copy of the product reference photo (same bottle shape, size, colours, cap, dropper and label design), fully visible, in focus, label facing the camera, never hidden or invented. A dropper bottle stays upright; drops are dispensed only with its glass pipette held vertically over the glass, never by tilting, squeezing or pouring the bottle.' : '';
@@ -1116,14 +1160,20 @@ async function qaImagen(pid, ruta, assetId, opts = {}) {
   const item = (p[ruta[0]] || []).find(y => y.id === ruta[1]); if (!item) return;
   const hojaId = !esHoja ? ((item.personajes || []).map(id => (p.personajes.find(y => y.id === id) || {}).hoja).find(h => h && h.assetId) || {}).assetId : null;
   const prod = !esHoja ? refProducto(p) : null;
-  const r = await apr('revisar_imagen', { proyecto: pid, escena: ruta[1], intento: item.qaIntentos || 0, assetId, hojaId, productoId: prod && MUESTRA_PRODUCTO.test((item.titulo || '') + ' ' + (item.descripcion || '') + ' ' + (item.prompt_imagen || '')) ? prod.assetId : null, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
+  const r = await apr('revisar_imagen', { proyecto: pid, escena: ruta[1], intento: item.qaIntentos || 0, assetId, hojaId, productoId: prod && muestraProducto(item) ? prod.assetId : null, marca: p.marca, descripcion: esHoja ? 'Hoja de personaje: ' + (item.descripcion || item.nombre || '') : (item.titulo || '') + ' — ' + (item.descripcion || ''), prompt: esHoja ? item.prompt_hoja : item.prompt_imagen });
   const intentos = (item.qaIntentos || 0);
   if (r.aprendida && r.aprendida.regla) { toast('El revisor aprendió una regla: ' + r.aprendida.regla, 8000); trasRegla(p.marca, r.aprendida.pendientes); }
   await mutar(pid, x => setObj(x, ruta, o => { if (o.assetId === assetId) o.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas || [], intento: intentos }; }));
   if (r.ok) { if (intentos) await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (q) q.qaIntentos = 0; }); return; }
+  if (p.produccion && p.produccion.activo && !esHoja && !opts.manual) return; // la corrige el piloto en el servidor, dentro del tope
   if (intentos >= 2 || opts.soloRevisar) { toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Revísalo o corrígelo con el director.`, 9000); return; }
   toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Lo regenero corregido…`, 7000);
-  await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (!q) return; q.qaIntentos = intentos + 1; const fix = ' FIX: ' + (r.correccion || r.problemas.join('; ')); const limpio = t => String(t || '').replace(/\s*FIX: [\s\S]*$/, ''); if (esHoja) q.prompt_hoja = limpio(q.prompt_hoja) + fix; else q.prompt_imagen = limpio(q.prompt_imagen) + fix; });
+  let nuevo = null;
+  if (!esHoja) { try { nuevo = await apr('reescribir_prompt', { marca: p.marca, titulo: item.titulo, descripcion: item.descripcion, prompt: item.prompt_imagen, problemas: r.problemas, correccion: r.correccion, formato: p.formato, personajes: (item.personajes || []).map(id => p.personajes.find(y => y.id === id)).filter(Boolean).map(y => ({ nombre: y.nombre, descripcion: y.descripcion })) }); } catch (e) { nuevo = null; } }
+  await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (!q) return; q.qaIntentos = intentos + 1; const fix = ' FIX: ' + (r.correccion || r.problemas.join('; '));
+    if (esHoja) q.prompt_hoja = sinFix(q.prompt_hoja) + fix;
+    else if (nuevo && nuevo.prompt_imagen) { q.promptAnterior = sinFix(q.prompt_imagen); q.prompt_imagen = nuevo.prompt_imagen; q.producto = !!nuevo.producto; q.notaPiloto = nuevo.nota || ''; }
+    else q.prompt_imagen = sinFix(q.prompt_imagen) + fix; });
   if (esHoja) await generarHoja(pid, ruta[1], { origen: 'revisor' }); else await generarFrame(pid, ruta[1], { origen: 'revisor' });
 }
 // Cada 5 reglas nuevas, el editor del cerebro las consolida en el libro (en segundo plano).
@@ -1139,17 +1189,31 @@ async function revisarCuadrosHechos(p, corregir) {
     ...p.personajes.filter(x => x.hoja && x.hoja.estado === 'listo' && x.hoja.assetId && !x.hoja.qa).map(x => ['personajes', x.id, x.hoja.assetId])];
   if (!items.length) { toast('Todo lo generado ya está revisado.'); return; }
   toast(`Revisando ${items.length} imágenes…`, 3000);
-  for (const [a, b, id] of items) { try { await qaImagen(p.id, [a, b, a === 'escenas' ? 'frame' : 'hoja'], id, { soloRevisar: !corregir }); } catch (e) { /* sigue */ } }
+  for (const [a, b, id] of items) { try { await qaImagen(p.id, [a, b, a === 'escenas' ? 'frame' : 'hoja'], id, { soloRevisar: !corregir, manual: true }); } catch (e) { /* sigue */ } }
   toast('Revisión terminada.', 4000);
 }
 
 // ---- Editor jefe: revisa el storyboard antes de gastar en imágenes ----
+async function producirStoryboard(p) {
+  toast('Revisor leyendo el storyboard…', 5000);
+  await agRevisor(p, 'storyboard');
+  toast('Editor jefe corrigiendo prompts con lo que encontró el revisor…', 5000);
+  await agEditor(S.proyectos.get(p.id) || p);
+  const estiloHoja = p.formato === 'ugc' || p.formato === 'hibrido' || !FORMATOS[p.formato] ? 'Photorealistic casting photo, real skin texture, no beauty filter' : FORMATOS[p.formato].estilo;
+  await mutar(p.id, x => { x.produccion = { activo: true, desde: Date.now(), estiloHoja, terminado: false }; });
+  let pl = S.piloto || await apr('piloto_estado', {});
+  if (!pl.activo) pl = await apr('piloto_config', { activo: true });
+  S.piloto = pl;
+  toast(`Listo: el piloto ya está produciendo este storyboard (tope ${fmtUSD(pl.topeUsd)}, gastado ${fmtUSD(pl.gastado || 0)}). Puedes irte a otro video.`, 9000);
+  setTimeout(() => pilotoTick(true), 35000);
+}
 async function agEditor(p) {
   await cargarAprendizaje(p.marca);
   const beats = p.guion.beats.map(b => ({ id: b.id, t: `${b.t0}-${b.t1}s`, vo: b.vo, texto: b.texto, tipo: b.tipo }));
   const escenas = p.escenas.map(e => ({ id: e.id, beat_id: e.beat_id, titulo: e.titulo, descripcion: e.descripcion, personajes: e.personajes, prompt_imagen: e.prompt_imagen }));
   const personajes = p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion, prompt_hoja: x.prompt_hoja }));
-  const prompt = `${REGLAS_ADS}\n\n${contexto(p)}\n\nROL: Editor jefe. Antes de gastar en imágenes, revisa este storyboard contra la doctrina. Corrige SOLO lo que esté mal:\n1. HOOK: ¿la primera escena se entiende sin sonido y para el scroll? Si no, reescribe su prompt para que la imagen sea más fuerte.\n2. COHERENCIA: ¿cada escena muestra lo que dice la voz en ese beat? ¿Mismo personaje, ropa y lugar cuando toca?\n3. CASTING: ¿los personajes se ven como el avatar, ligeramente exagerados en el rasgo que vende? Ajusta su prompt_hoja si no.\n4. PROMPTS: quita palabras prohibidas (iPhone, smartphone, selfie, front camera, screen), lesiones ("deep red"), texto o logos.\nGUION:\n${JSON.stringify(beats)}\nPERSONAJES:\n${JSON.stringify(personajes)}\nESCENAS:\n${JSON.stringify(escenas)}\n\nResponde JSON: {"notas": "2-4 frases en español con lo que cambiaste y por qué", "escenas": [{"id": "...", "prompt_imagen": "prompt corregido en inglés", "descripcion": "opcional"}], "personajes": [{"id": "...", "prompt_hoja": "corregido"}]}. Incluye solo lo que cambies.`;
+  const hallazgos = S.revision && S.revision.etapa === 'storyboard' ? `\n\nHALLAZGOS DEL REVISOR (corrige los que apliquen a prompts y personajes):\n${JSON.stringify(S.revision).slice(0, 3000)}` : '';
+  const prompt = `${REGLAS_ADS}\n\n${contexto(p)}${hallazgos}\n\nROL: Editor jefe. Antes de gastar en imágenes, revisa este storyboard contra la doctrina. Corrige SOLO lo que esté mal:\n1. HOOK: ¿la primera escena se entiende sin sonido y para el scroll? Si no, reescribe su prompt para que la imagen sea más fuerte.\n2. COHERENCIA: ¿cada escena muestra lo que dice la voz en ese beat? ¿Mismo personaje, ropa y lugar cuando toca?\n3. CASTING: ¿los personajes se ven como el avatar, ligeramente exagerados en el rasgo que vende? Ajusta su prompt_hoja si no.\n4. PROMPTS: quita palabras prohibidas (iPhone, smartphone, selfie, front camera, screen), lesiones ("deep red"), texto o logos.\nGUION:\n${JSON.stringify(beats)}\nPERSONAJES:\n${JSON.stringify(personajes)}\nESCENAS:\n${JSON.stringify(escenas)}\n\nResponde JSON: {"notas": "2-4 frases en español con lo que cambiaste y por qué", "escenas": [{"id": "...", "prompt_imagen": "prompt corregido en inglés", "descripcion": "opcional"}], "personajes": [{"id": "...", "prompt_hoja": "corregido"}]}. Incluye solo lo que cambies.`;
   const r = await agente('editor', prompt);
   await mutar(p.id, x => {
     for (const c of (r && r.escenas) || []) { const q = x.escenas.find(y => y.id === c.id); if (q && c.prompt_imagen) { q.prompt_imagen = c.prompt_imagen; if (c.descripcion) q.descripcion = c.descripcion; } }
@@ -1443,6 +1507,18 @@ function vistaStory(p) {
   }
   if (p.escenas.length) {
     const sinFrame = p.escenas.filter(e => !e.frame || e.frame.estado === 'error');
+    const prodN = p.escenas.length + p.personajes.filter(x => !x.hoja || x.hoja.estado === 'error').length;
+    out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:6px;border:2px solid var(--acc, #7c83ff)' },
+      p.produccion && p.produccion.activo
+        ? el('div', null,
+            el('b', null, p.produccion.terminado ? '✓ Storyboard producido: revisa y aprueba los cuadros para animar.' : '● Produciendo en piloto automático'),
+            el('p', { class: 'note' }, p.produccion.terminado ? 'Los que siguen en rojo agotaron sus 2 intentos: corrígelos con el director o apruébalos si te sirven.' : 'Revisor y Editor jefe ya pasaron. El servidor genera las hojas y los cuadros, los revisa y rehace los que fallan (máx. 2 intentos), aunque cierres este video. Avanza cada minuto mientras tengas el Estudio abierto en alguna pestaña.'),
+            S.piloto ? el('p', { class: 'muted' }, `Gastado ${fmtUSD(S.piloto.gastado || 0)} de ${fmtUSD(S.piloto.topeUsd)}${S.piloto.ultimoResumen ? ' · ' + S.piloto.ultimoResumen : ''}`) : null,
+            el('div', { class: 'row' }, btn('Pausar producción', 'prod-pausa', () => mutar(p.id, x => { x.produccion = Object.assign({}, x.produccion, { activo: false }); }), 'btn sm')))
+        : el('div', null,
+            el('b', null, 'Producir storyboard (todo en automático)'),
+            el('p', { class: 'note' }, `Revisor → Editor jefe → hojas y cuadros → revisión y corrección, hasta que cada cuadro quede bien. Tú solo apruebas para animar. Máximo ≈ ${fmtUSD(prodN * MODELOS_IMG['nano-banana-pro'].usd * 1.6)} con correcciones, nunca más que el tope del piloto. No genera clips.`),
+            btn('Producir storyboard', 'producir', () => producirStoryboard(p), 'btn pri'))));
     out.append(el('div', { class: 'row' }, el('h2', { class: 'h', style: 'flex:1' }, `Cuadros · ${p.escenas.length} escenas`),
       sinFrame.length ? btn(`Generar ${sinFrame.length} cuadros pendientes (≈ ${fmtUSD(sinFrame.length * MODELOS_IMG[S.ajustes.modeloImg].usd)})`, 'frames-todos', async () => { for (const e of sinFrame) await generarFrame(p.id, e.id); }, 'btn pri') : null,
       btn('Editor jefe: revisar antes de generar', 'editor', () => agEditor(p), 'btn'),
@@ -1902,6 +1978,8 @@ $('#chipEspacio').addEventListener('click', () => { S.showAjustes = true; render
   }
   if (mcp && getKey()) refrescarCreditos(); else if (mcp) { S.kie = { estado: 'error', error: { code: 'sin_llave' } }; pintarChips(); render(); } else { S.kie = { estado: 'error', error: { code: 'capability_disabled', message: 'No se pudo conectar con el servidor. Recarga la página.' } }; pintarChips(); render(); }
   setInterval(revisarTareas, 7000);
+  apr('piloto_estado', {}).then(r => { S.piloto = r; }).catch(() => {});
+  setInterval(() => pilotoTick(false), 60000);
   // Solo actualiza el reloj de las etiquetas, sin repintar (no corta videos que estés viendo)
   setInterval(() => { document.querySelectorAll('[data-inicio]').forEach(n => { n.textContent = 'generando · ' + hace(Number(n.dataset.inicio)); }); }, 5000);
 })();

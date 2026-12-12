@@ -48,12 +48,21 @@ export async function cargarReglas(sb: SupabaseClient, userId: string, marca?: s
 
 const LIMITE_PROMPT = 4800;
 const PIDE_PRODUCTO = /bottle|product|dropper|pipette|frasco|gotero|jar|cream|tube|package|label/i;
+// Frases que NIEGAN el producto ("No bottles, products or packaging anywhere") no cuentan
+// como pedirlo: antes hacían que se adjuntara la foto del frasco y salía igual.
+const NEGACION = /\b(?:no|not|never|without|nothing|sin|nada de|ningún|ninguna|nunca|remove|quita[r]?|elimina[r]?)\b[^.;:\n]*/gi;
+export function pideProducto(texto: string): boolean {
+  const limpio = String(texto || '').replace(/\s*FIX: [\s\S]*$/, '').replace(NEGACION, ' ');
+  return PIDE_PRODUCTO.test(limpio);
+}
 
 export function compilarPrompt(prompt: string, o: { modelo: string; marca?: string; reglas?: Reglas }): string {
   if (!prompt) return prompt;
   let p = prompt;
   for (const [re, x] of REEMPLAZOS) p = p.replace(re, x);
   for (const [re, x] of SUAVIZAR) p = p.replace(re, x);
+  // Nombrar lo que no debe salir hace que el modelo lo dibuje: fuera las frases que niegan el producto.
+  p = p.replace(/(^|[.!?]\s+)(?:no|never|without|avoid)\b[^.!?]*\b(?:bottles?|products?|packag\w*|droppers?|labels?|jars?)\b[^.!?]*[.!?]/gi, '$1');
   p = p.replace(/,\s*,/g, ',').replace(/\s{2,}/g, ' ');
 
   const esVideo = /video|seedance|kling|veo|omni|wan|hailuo/i.test(o.modelo) && !/nano-banana|image|imagen/i.test(o.modelo);
@@ -67,7 +76,7 @@ export function compilarPrompt(prompt: string, o: { modelo: string; marca?: stri
   if (esVideo) extra.push('Keep anatomy natural (hands, fingers, faces); no morphing; no phone or screen interface appears.');
   // Reglas aprendidas: primero las de la marca, luego las generales; las de
   // producto solo si la toma lo muestra. Entran completas hasta el límite.
-  const conProducto = PIDE_PRODUCTO.test(p);
+  const conProducto = pideProducto(p);
   const candidatas = [...(o.reglas?.marca ?? []), ...(o.reglas?.general ?? [])].filter((r) => r.categoria !== 'producto' || conProducto);
   const base = `${p.trim()}\n\n${extra.join('\n')}`;
   let libres = LIMITE_PROMPT - base.length - 20;

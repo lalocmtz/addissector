@@ -9,6 +9,7 @@ import { getKieKey } from '@/lib/kie';
 import { aJpeg, unirClips } from '@/lib/clonador/montaje';
 import { BUCKET_CLON } from '@/lib/clonador/tipos';
 import { aprenderRegla, cargarReglas, compilarPrompt, revisarImagen } from './cerebro';
+import { configurarPiloto, estadoPiloto, pasoPiloto, reescribirPrompt } from './piloto';
 import { actualizarPatrones, aprenderDeRevisor, consolidar, desarmarGanador, leerLibro, leerSueltas, metricas, registrarEvento, restaurarLibro, type Ganador } from './aprendizaje';
 
 const KIE = 'https://api.kie.ai/api/v1';
@@ -192,6 +193,15 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
     }
     case 'actualizar_patrones': {
       return actualizarPatrones(sb, userId);
+    }
+    // ---- Piloto automático de correcciones ----
+    case 'piloto_estado': return estadoPiloto(sb, userId);
+    case 'piloto_config': return configurarPiloto(sb, userId, { activo: typeof input.activo === 'boolean' ? input.activo : undefined, topeUsd: input.topeUsd != null ? Number(input.topeUsd) : undefined, reiniciar: !!input.reiniciar });
+    case 'piloto_paso': return pasoPiloto(sb, userId, { maxMs: 45_000 });
+    case 'reescribir_prompt': {
+      const marca = input.marca ? String(input.marca) : undefined;
+      const r = await cargarReglas(sb, userId, marca);
+      return reescribirPrompt({ titulo: String(input.titulo ?? ''), descripcion: String(input.descripcion ?? ''), prompt: String(input.prompt ?? ''), problemas: Array.isArray(input.problemas) ? (input.problemas as unknown[]).map(String) : [], correccion: String(input.correccion ?? ''), personajes: Array.isArray(input.personajes) ? (input.personajes as { nombre: string; descripcion?: string }[]) : [], formato: input.formato ? String(input.formato) : undefined, reglas: [...r.marca, ...r.general].map((x) => x.texto) });
     }
     case 'url_publica': {
       return { url: urlAsset(sb, String(input.id)) };

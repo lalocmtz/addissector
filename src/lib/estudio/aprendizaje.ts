@@ -187,15 +187,26 @@ export async function metricas(sb: SupabaseClient, userId: string, marca?: strin
     const v = porVideo.get(e.proyecto) ?? { proyecto: e.proyecto, generadas: 0, corregidas: 0, fallasQa: 0, manuales: 0, usd: 0, usdCorreccion: 0, tasa: 0, primera: e.created_at };
     if (e.tipo === 'generada') {
       v.generadas++; v.usd += Number(e.usd) || 0;
-      if (e.origen === 'revisor' || e.origen === 'correccion' || e.origen === 'regenerada') { v.corregidas++; v.usdCorreccion += Number(e.usd) || 0; }
+      if (e.origen === 'revisor' || e.origen === 'correccion' || e.origen === 'regenerada' || e.origen === 'piloto') { v.corregidas++; v.usdCorreccion += Number(e.usd) || 0; }
     }
     if (e.tipo === 'qa_falla') v.fallasQa++;
     if (e.tipo === 'correccion_manual') v.manuales++;
     porVideo.set(e.proyecto, v);
   }
   const videos = [...porVideo.values()].map((v) => ({ ...v, usd: Math.round(v.usd * 100) / 100, usdCorreccion: Math.round(v.usdCorreccion * 100) / 100, tasa: v.generadas ? Math.round(((v.corregidas + v.manuales) / v.generadas) * 100) : (v.fallasQa ? 100 : 0) }));
+  // Serie diaria: ¿cada vez falla menos y cuesta menos un cuadro bueno?
+  const dias = new Map<string, { dia: string; generadas: number; corregidas: number; revisadas: number; ok: number; usd: number }>();
+  for (const e of data ?? []) {
+    const dia = String(e.created_at).slice(0, 10);
+    const d = dias.get(dia) ?? { dia, generadas: 0, corregidas: 0, revisadas: 0, ok: 0, usd: 0 };
+    if (e.tipo === 'generada') { d.generadas++; d.usd += Number(e.usd) || 0; if (e.origen && e.origen !== 'nueva' && e.origen !== 'piloto_nueva') d.corregidas++; }
+    if (e.tipo === 'qa_ok') { d.revisadas++; d.ok++; }
+    if (e.tipo === 'qa_falla') d.revisadas++;
+    dias.set(dia, d);
+  }
+  const serie = [...dias.values()].map((d) => ({ dia: d.dia, generadas: d.generadas, tasaCorreccion: d.generadas ? Math.round((d.corregidas / d.generadas) * 100) : 0, usd: Math.round(d.usd * 100) / 100, costoCuadroBueno: d.ok ? Math.round((d.usd / d.ok) * 100) / 100 : null }));
   const top = Object.entries(errores).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([categoria, n]) => ({ categoria, n }));
-  return { videos, top, eventos: (data ?? []).length };
+  return { videos, top, serie, eventos: (data ?? []).length };
 }
 
 // ---------------------------------------------------------------------------
