@@ -101,6 +101,7 @@ CRÍTICO (se rehace):
 - Producto mal usado o peligroso: frasco volcado, tirado, derramando, abierto mal, o el gotero cerca de ojos, nariz u oídos.
 - Personaje equivocado: otra persona distinta a la de la hoja (otro sexo, otra edad, otra complexión muy distinta), o un esqueleto/criatura cuando la toma pide a la persona.
 - El producto aparece dominando el cuadro en una toma que pide que no esté.
+- El frasco se ve PEGADO: recorte de estudio que no comparte la luz, la temperatura de color, la sombra ni los reflejos de la escena, flota delante de la cámara o tiene un tamaño irreal.
 - Falta lo esencial de la toma: la acción o el sujeto principal no se ve, o se ve otra escena.
 - Teléfono enmarcando la imagen, interfaz de cámara, barra de estado, subtítulos o marcas de agua añadidos.
 - Anatomía rota evidente (dedos de más, cara deforme) en el sujeto principal.
@@ -119,7 +120,7 @@ export async function revisarImagen(o: { imagenUrl: string; descripcion: string;
     { type: 'image', source: { type: 'url', url: o.imagenUrl } },
   ];
   if (o.hojaUrl) contenido.push({ type: 'text', text: 'Hoja del personaje (referencia de cara):' }, { type: 'image', source: { type: 'url', url: o.hojaUrl } });
-  if (o.productoUrl) contenido.push({ type: 'text', text: 'Foto REAL del producto: si aparece en la imagen debe ser idéntico (forma, etiqueta, tapa, gotero), verse completo y de frente, y usarse bien (gotero: frasco vertical, gotas con la pipeta). Falla si no aparece cuando la toma lo pide, si está inventado o mal usado.' }, { type: 'image', source: { type: 'url', url: o.productoUrl } });
+  if (o.productoUrl) contenido.push({ type: 'text', text: 'Foto REAL del producto (solo define su diseño, no su luz): si aparece en la imagen debe ser idéntico (forma, etiqueta, tapa, gotero), verse completo, integrado a la luz y sombras de la escena (no pegado), y usarse bien (gotero: frasco vertical, gotas con la pipeta). Falla si no aparece cuando la toma lo pide, si está inventado o mal usado.' }, { type: 'image', source: { type: 'url', url: o.productoUrl } });
   contenido.push({ type: 'text', text: `Marca: ${o.marca ?? '—'}\nLo que debe verse (toma): ${o.descripcion || '—'}\nPrompt usado: ${o.prompt.slice(0, 1500)}${o.reglas?.length ? `\nReglas aprendidas que la imagen también debe cumplir (falla si rompe alguna):\n${o.reglas.slice(0, 40).map((r) => '- ' + r).join('\n')}` : ''}` });
   const msg = await anthropic().messages.create({ model: MODEL, max_tokens: 600, system: QA, messages: [{ role: 'user', content: contenido }] });
   const texto = msg.content.filter((c): c is Anthropic.Messages.TextBlock => c.type === 'text').map((c) => c.text).join('');
