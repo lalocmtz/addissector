@@ -1540,6 +1540,20 @@ function vistaStory(p) {
       el('input', { id: 'ref-' + r.id, value: r.nota || '', 'aria-label': 'Nota de la referencia ' + r.id, onchange: ev => mutar(p.id, x => { x.refs.find(y => y.id === r.id).nota = ev.target.value; }) }),
       el('button', { title: 'Quitar', 'aria-label': 'Quitar referencia', onclick: () => mutar(p.id, x => { x.refs = x.refs.filter(y => y.id !== r.id); }) }, '×'))),
     el('label', { class: 'btn sm ghost', style: 'cursor:pointer' }, '+ Agregar', fileIn)));
+  if (p.escenas.length) {
+    const prodN = p.escenas.length + p.personajes.filter(x => !x.hoja || x.hoja.estado === 'error').length;
+    out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:6px;border:2px solid var(--acc, #7c83ff)' },
+      p.produccion && p.produccion.activo
+        ? el('div', null,
+            el('b', null, p.produccion.terminado ? '✓ Storyboard producido: revisa y aprueba los cuadros para animar.' : '● Produciendo en piloto automático'),
+            el('p', { class: 'note' }, p.produccion.terminado ? 'Los que siguen en rojo tuvieron un error grave que no salió en el reintento: corrígelos con el director o apruébalos si te sirven.' : 'Revisor y Editor jefe ya pasaron. El servidor genera las hojas y los cuadros, los revisa y rehace solo los errores graves (1 reintento), aunque cierres el Estudio: todo corre en el servidor.'),
+            S.piloto ? el('p', { class: 'muted' }, `Presupuesto de este video ${fmtUSD(p.produccion.topeUsd || 0)} · piloto: gastado ${fmtUSD(S.piloto.gastado || 0)} de ${fmtUSD(S.piloto.topeUsd)}${S.piloto.ultimoResumen ? ' · ' + S.piloto.ultimoResumen : ''}`) : null,
+            el('div', { class: 'row' }, btn('Pausar producción', 'prod-pausa', () => mutar(p.id, x => { x.produccion = Object.assign({}, x.produccion, { activo: false }); }), 'btn sm')))
+        : el('div', null,
+            el('b', null, 'Producir storyboard (todo en automático)'),
+            el('p', { class: 'note' }, `Revisor → Editor jefe → hojas y cuadros → revisión y corrección, hasta que cada cuadro quede bien. Tú solo apruebas para animar. Presupuesto de este video: ${fmtUSD(Math.round(prodN * MODELOS_IMG['nano-banana-pro'].usd * 1.35 * 100) / 100)} (cada imagen una vez + 1 reintento solo en errores graves). Lo menor (texto chico de la etiqueta, tono de piel, encuadre) queda como nota y se aprueba. No genera clips.`),
+            btn('Producir storyboard', 'producir', () => producirStoryboard(p), 'btn pri'))));
+  }
   const nImgs = p.personajes.length + p.escenas.length;
   out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
     el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Dirección de arte'),
@@ -1557,18 +1571,6 @@ function vistaStory(p) {
   }
   if (p.escenas.length) {
     const sinFrame = p.escenas.filter(e => !e.frame || e.frame.estado === 'error');
-    const prodN = p.escenas.length + p.personajes.filter(x => !x.hoja || x.hoja.estado === 'error').length;
-    out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:6px;border:2px solid var(--acc, #7c83ff)' },
-      p.produccion && p.produccion.activo
-        ? el('div', null,
-            el('b', null, p.produccion.terminado ? '✓ Storyboard producido: revisa y aprueba los cuadros para animar.' : '● Produciendo en piloto automático'),
-            el('p', { class: 'note' }, p.produccion.terminado ? 'Los que siguen en rojo tuvieron un error grave que no salió en el reintento: corrígelos con el director o apruébalos si te sirven.' : 'Revisor y Editor jefe ya pasaron. El servidor genera las hojas y los cuadros, los revisa y rehace solo los errores graves (1 reintento), aunque cierres el Estudio: todo corre en el servidor.'),
-            S.piloto ? el('p', { class: 'muted' }, `Presupuesto de este video ${fmtUSD(p.produccion.topeUsd || 0)} · piloto: gastado ${fmtUSD(S.piloto.gastado || 0)} de ${fmtUSD(S.piloto.topeUsd)}${S.piloto.ultimoResumen ? ' · ' + S.piloto.ultimoResumen : ''}`) : null,
-            el('div', { class: 'row' }, btn('Pausar producción', 'prod-pausa', () => mutar(p.id, x => { x.produccion = Object.assign({}, x.produccion, { activo: false }); }), 'btn sm')))
-        : el('div', null,
-            el('b', null, 'Producir storyboard (todo en automático)'),
-            el('p', { class: 'note' }, `Revisor → Editor jefe → hojas y cuadros → revisión y corrección, hasta que cada cuadro quede bien. Tú solo apruebas para animar. Presupuesto de este video: ${fmtUSD(Math.round(prodN * MODELOS_IMG['nano-banana-pro'].usd * 1.35 * 100) / 100)} (cada imagen una vez + 1 reintento solo en errores graves). Lo menor (texto chico de la etiqueta, tono de piel, encuadre) queda como nota y se aprueba. No genera clips.`),
-            btn('Producir storyboard', 'producir', () => producirStoryboard(p), 'btn pri'))));
     out.append(el('div', { class: 'row' }, el('h2', { class: 'h', style: 'flex:1' }, `Cuadros · ${p.escenas.length} escenas`),
       sinFrame.length ? btn(`Generar ${sinFrame.length} cuadros pendientes (≈ ${fmtUSD(sinFrame.length * MODELOS_IMG[S.ajustes.modeloImg].usd)})`, 'frames-todos', async () => { for (const e of sinFrame) await generarFrame(p.id, e.id); }, 'btn pri') : null,
       btn('Editor jefe: revisar antes de generar', 'editor', () => agEditor(p), 'btn'),
