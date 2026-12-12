@@ -10,7 +10,7 @@
 // =============================================================================
 
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm, readdir, stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import ffmpegPath from 'ffmpeg-static';
@@ -45,6 +45,40 @@ async function duracionDe(archivo: string, cwd: string): Promise<number> {
   const m = out.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
 }
+
+// ---------------------------------------------------------------------------
+// Disco temporal. En Vercel /tmp mide ~512 MB y sobrevive entre invocaciones de
+// la misma instancia: si una llamada se corta por tiempo (300 s), su carpeta
+// nunca se borra y la siguiente se queda sin espacio ("No space left on
+// device"). Antes de cada montaje se borran las carpetas nuestras de más de
+// 6 min (ninguna invocación viva dura tanto) y se libera cada archivo en cuanto
+// deja de servir.
+// ---------------------------------------------------------------------------
+
+const PREFIJOS = /^(clon|cuadro|exacto|mezcla|jpg|unir)-/;
+
+async function limpiarTmpViejo(): Promise<void> {
+  const raiz = tmpdir();
+  const ahora = Date.now();
+  const nombres = await readdir(raiz).catch(() => [] as string[]);
+  await Promise.all(nombres.filter((n) => PREFIJOS.test(n)).map(async (n) => {
+    const ruta = path.join(raiz, n);
+    const st = await stat(ruta).catch(() => null);
+    if (st && ahora - st.mtimeMs > 6 * 60_000) await rm(ruta, { recursive: true, force: true }).catch(() => {});
+  }));
+}
+
+/** MB libres en /tmp (o null si no se puede saber). */
+async function mbLibres(): Promise<number | null> {
+  try { const s = await statfs(tmpdir()); return Math.round((s.bavail * s.bsize) / 1048576); } catch { return null; }
+}
+
+async function carpetaTemporal(prefijo: string): Promise<string> {
+  await limpiarTmpViejo();
+  return mkdtemp(path.join(tmpdir(), prefijo));
+}
+
+const borrar = (dir: string, ...archivos: string[]) => Promise.all(archivos.map((a) => rm(path.join(dir, a), { force: true }).catch(() => {})));
 
 /** Corre tareas con un máximo de n a la vez. */
 async function enPool(tareas: (() => Promise<unknown>)[], n: number): Promise<void> {
@@ -137,9 +171,12 @@ export async function montar(o: {
 }): Promise<ResultadoMontaje> {
   const tomas = o.tomas.filter((t) => t.clipUrl);
   if (!tomas.length) throw new Error('No hay tomas listas para montar');
-  const dir = await mkdtemp(path.join(tmpdir(), 'clon-'));
+  const dir = await carpetaTemporal('clon-');
   const log: string[] = [];
   try {
+    const libres = await mbLibres();
+    if (libres !== null) log.push(`Disco libre ${libres} MB`);
+    if (libres !== null && libres < 150) throw new Error(`El servidor tiene solo ${libres} MB libres en disco; vuelve a intentar en un minuto.`);
     // Duraciones: las del guion, estiradas o encogidas para cubrir la voz.
     const base = tomas.reduce((s, t) => s + t.dur, 0);
     const meta = o.voz?.duracion ? o.voz.duracion + 0.4 : base;
@@ -165,13 +202,15 @@ export async function montar(o: {
         filtros.push(`setpts=${lento.toFixed(3)}*PTS`);
         if (largo * lento < d) filtros.push(`tpad=stop_mode=clone:stop_duration=${(d - largo * lento + 0.1).toFixed(2)}`);
       }
-      // Segmento intermedio: ultrafast y calidad alta; la compresión real la hace el render final.
-      await ffmpeg([...(desde > 0 ? ['-ss', desde.toFixed(2)] : []), '-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '17', '-pix_fmt', 'yuv420p', segmentos[i]], dir);
+      // Segmento intermedio: rápido y calidad alta. ultrafast/crf 17 pesaba ~10 Mbps y llenaba /tmp.
+      await ffmpeg([...(desde > 0 ? ['-ss', desde.toFixed(2)] : []), '-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'superfast', '-crf', '19', '-pix_fmt', 'yuv420p', segmentos[i]], dir);
+      await borrar(dir, src);
     }), 3);
     log.push(`Segmentos ${((Date.now() - t1) / 1000).toFixed(0)} s`);
 
     await writeFile(path.join(dir, 'lista.txt'), segmentos.map((s) => `file '${s}'`).join('\n'));
     await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-c', 'copy', 'cuerpo.mp4'], dir);
+    await borrar(dir, ...segmentos);
     const total = durs.reduce((s, d) => s + d, 0);
 
     const subs = o.subtitulos && o.voz?.palabras?.length ? bloquesSubtitulo(o.voz.palabras) : [];
@@ -211,7 +250,7 @@ export async function montar(o: {
 // ---------------------------------------------------------------------------
 
 export async function sacarCuadro(videoUrl: string, segundo: number): Promise<Uint8Array> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'cuadro-'));
+  const dir = await carpetaTemporal('cuadro-');
   try {
     await bajar(videoUrl, path.join(dir, 'ref'));
     const largo = await duracionDe('ref', dir);
@@ -233,7 +272,7 @@ export async function sacarCuadro(videoUrl: string, segundo: number): Promise<Ui
  * cuadro (de ahí salen las personas nuevas, en la misma pose y escena).
  */
 export async function prepararReferencia(videoUrl: string): Promise<{ mp4: Uint8Array; mp3: Uint8Array | null; frame0: Uint8Array; duracion: number }> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'exacto-'));
+  const dir = await carpetaTemporal('exacto-');
   try {
     await bajar(videoUrl, path.join(dir, 'ref'));
     const largo = await duracionDe('ref', dir);
@@ -259,7 +298,7 @@ export async function prepararReferencia(videoUrl: string): Promise<{ mp4: Uint8
 
 /** Video clonado + voz nueva → MP4 9:16 final. Sin audio nuevo, deja el del video. */
 export async function mezclarAudio(videoUrl: string, audioUrl: string | null): Promise<Uint8Array> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'mezcla-'));
+  const dir = await carpetaTemporal('mezcla-');
   try {
     await bajar(videoUrl, path.join(dir, 'v'));
     const vf = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},format=yuv420p`;
@@ -282,7 +321,7 @@ export async function mezclarAudio(videoUrl: string, audioUrl: string | null): P
 
 /** PNG/WebP pesados de KIE → JPEG de alta calidad (≈10× más ligero). */
 export async function aJpeg(bytes: Uint8Array, max = 2048): Promise<Uint8Array> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'jpg-'));
+  const dir = await carpetaTemporal('jpg-');
   try {
     await writeFile(path.join(dir, 'in'), bytes);
     await ffmpeg(['-i', 'in', '-vf', `scale='min(${max},iw)':'min(${max},ih)':force_original_aspect_ratio=decrease`, '-q:v', '2', 'out.jpg'], dir);
@@ -296,7 +335,7 @@ export async function aJpeg(bytes: Uint8Array, max = 2048): Promise<Uint8Array> 
 export async function unirClips(o: {
   urls: string[]; cortes: Array<{ desde?: number; hasta?: number }>; ancho: number; alto: number; fps: number; audio: 'mantener' | 'quitar' | string;
 }): Promise<{ bytes: Uint8Array; duracion: number }> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'unir-'));
+  const dir = await carpetaTemporal('unir-');
   try {
     const vf = `scale=${o.ancho}:${o.alto}:force_original_aspect_ratio=increase,crop=${o.ancho}:${o.alto},fps=${o.fps},setsar=1,format=yuv420p`;
     const lista: string[] = [];
