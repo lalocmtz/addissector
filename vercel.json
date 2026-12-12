@@ -53,6 +53,9 @@
     },
     "src/app/api/brain/digest/route.ts": {
       "maxDuration": 300
+    },
+    "src/app/api/estudio/piloto/run/route.ts": {
+      "maxDuration": 300
     }
   },
   "crons": [
@@ -63,6 +66,10 @@
     {
       "path": "/api/brain/digest/cron",
       "schedule": "0 14 * * 2"
+    },
+    {
+      "path": "/api/estudio/piloto/run",
+      "schedule": "0 12 * * *"
     }
   ]
 }

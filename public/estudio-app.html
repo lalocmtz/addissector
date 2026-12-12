@@ -809,8 +809,7 @@ function vistaSerie(mt) {
       el('tr', null, ...['Día', 'Imágenes', '% que fueron corrección', 'USD', 'USD por cuadro bueno'].map(h => el('th', { style: 'text-align:left;padding:4px' }, h))),
       ...s.slice(-14).reverse().map(d => el('tr', null, ...[d.dia, d.generadas, d.tasaCorreccion + '%', fmtUSD(d.usd), d.costoCuadroBueno == null ? '—' : fmtUSD(d.costoCuadroBueno)].map(c => el('td', { style: 'padding:4px;border-top:1px solid var(--line, #ddd)' }, String(c)))))));
 }
-// Mientras el Estudio esté abierto en cualquier pestaña (aunque estés en otro video o en otra app),
-// cada minuto el servidor da una vuelta del piloto. No hace falta abrir cada proyecto.
+// Una vuelta manual del piloto (el trabajo normal lo hace el servidor solo).
 let pilotoCorriendo = false;
 async function pilotoTick(forzar) {
   if (pilotoCorriendo || !S.mcp) return;
@@ -1204,8 +1203,9 @@ async function producirStoryboard(p) {
   let pl = S.piloto || await apr('piloto_estado', {});
   if (!pl.activo) pl = await apr('piloto_config', { activo: true });
   S.piloto = pl;
-  toast(`Listo: el piloto ya está produciendo este storyboard (tope ${fmtUSD(pl.topeUsd)}, gastado ${fmtUSD(pl.gastado || 0)}). Puedes irte a otro video.`, 9000);
-  setTimeout(() => pilotoTick(true), 35000);
+  toast(`Listo: el servidor ya está produciendo este storyboard. Puedes cerrar el Estudio; cuando vuelvas, los cuadros estarán hechos y revisados.`, 9000);
+  let ok = false; try { ok = (await apr('piloto_arrancar', {})).arrancado; } catch (e) { ok = false; }
+  if (!ok) setTimeout(() => pilotoTick(true), 15000);
 }
 async function agEditor(p) {
   await cargarAprendizaje(p.marca);
@@ -1512,7 +1512,7 @@ function vistaStory(p) {
       p.produccion && p.produccion.activo
         ? el('div', null,
             el('b', null, p.produccion.terminado ? '✓ Storyboard producido: revisa y aprueba los cuadros para animar.' : '● Produciendo en piloto automático'),
-            el('p', { class: 'note' }, p.produccion.terminado ? 'Los que siguen en rojo tuvieron un error grave que no salió en el reintento: corrígelos con el director o apruébalos si te sirven.' : 'Revisor y Editor jefe ya pasaron. El servidor genera las hojas y los cuadros, los revisa y rehace solo los errores graves (1 reintento), aunque cierres este video. Avanza cada minuto mientras tengas el Estudio abierto en alguna pestaña.'),
+            el('p', { class: 'note' }, p.produccion.terminado ? 'Los que siguen en rojo tuvieron un error grave que no salió en el reintento: corrígelos con el director o apruébalos si te sirven.' : 'Revisor y Editor jefe ya pasaron. El servidor genera las hojas y los cuadros, los revisa y rehace solo los errores graves (1 reintento), aunque cierres el Estudio: todo corre en el servidor.'),
             S.piloto ? el('p', { class: 'muted' }, `Presupuesto de este video ${fmtUSD(p.produccion.topeUsd || 0)} · piloto: gastado ${fmtUSD(S.piloto.gastado || 0)} de ${fmtUSD(S.piloto.topeUsd)}${S.piloto.ultimoResumen ? ' · ' + S.piloto.ultimoResumen : ''}`) : null,
             el('div', { class: 'row' }, btn('Pausar producción', 'prod-pausa', () => mutar(p.id, x => { x.produccion = Object.assign({}, x.produccion, { activo: false }); }), 'btn sm')))
         : el('div', null,
@@ -1979,7 +1979,8 @@ $('#chipEspacio').addEventListener('click', () => { S.showAjustes = true; render
   if (mcp && getKey()) refrescarCreditos(); else if (mcp) { S.kie = { estado: 'error', error: { code: 'sin_llave' } }; pintarChips(); render(); } else { S.kie = { estado: 'error', error: { code: 'capability_disabled', message: 'No se pudo conectar con el servidor. Recarga la página.' } }; pintarChips(); render(); }
   setInterval(revisarTareas, 7000);
   apr('piloto_estado', {}).then(r => { S.piloto = r; }).catch(() => {});
-  setInterval(() => pilotoTick(false), 60000);
+  // Respaldo: si la cadena del servidor se cayó, este pulso la vuelve a arrancar (no hace nada si ya corre).
+  setInterval(() => { if (S.piloto && S.piloto.activo) apr('piloto_arrancar', {}).then(r => { if (!r.arrancado) pilotoTick(true); }).catch(() => pilotoTick(true)); }, 90000);
   // Solo actualiza el reloj de las etiquetas, sin repintar (no corta videos que estés viendo)
   setInterval(() => { document.querySelectorAll('[data-inicio]').forEach(n => { n.textContent = 'generando · ' + hace(Number(n.dataset.inicio)); }); }, 5000);
 })();

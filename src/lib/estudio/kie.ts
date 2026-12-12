@@ -9,7 +9,7 @@ import { getKieKey } from '@/lib/kie';
 import { aJpeg, unirClips } from '@/lib/clonador/montaje';
 import { BUCKET_CLON } from '@/lib/clonador/tipos';
 import { aprenderRegla, cargarReglas, compilarPrompt, revisarImagen } from './cerebro';
-import { configurarPiloto, estadoPiloto, pasoPiloto, reescribirPrompt } from './piloto';
+import { configurarPiloto, dispararPiloto, estadoPiloto, pasoPiloto, reescribirPrompt } from './piloto';
 import { actualizarPatrones, aprenderDeRevisor, consolidar, desarmarGanador, leerLibro, leerSueltas, metricas, registrarEvento, restaurarLibro, type Ganador } from './aprendizaje';
 
 const KIE = 'https://api.kie.ai/api/v1';
@@ -197,7 +197,13 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
     }
     // ---- Piloto automático de correcciones ----
     case 'piloto_estado': return estadoPiloto(sb, userId);
-    case 'piloto_config': return configurarPiloto(sb, userId, { activo: typeof input.activo === 'boolean' ? input.activo : undefined, topeUsd: input.topeUsd != null ? Number(input.topeUsd) : undefined, reiniciar: !!input.reiniciar });
+    case 'piloto_config': {
+      const r = await configurarPiloto(sb, userId, { activo: typeof input.activo === 'boolean' ? input.activo : undefined, topeUsd: input.topeUsd != null ? Number(input.topeUsd) : undefined, reiniciar: !!input.reiniciar });
+      if (r.activo) await dispararPiloto(sb, userId);
+      return r;
+    }
+    // Arranca el trabajador del servidor (si ya corre, no hace nada).
+    case 'piloto_arrancar': return { arrancado: await dispararPiloto(sb, userId) };
     case 'piloto_paso': return pasoPiloto(sb, userId, { maxMs: 45_000 });
     case 'reescribir_prompt': {
       const marca = input.marca ? String(input.marca) : undefined;

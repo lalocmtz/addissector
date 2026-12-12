@@ -20,7 +20,7 @@ const USD_IMG = 0.09;
 const MAX_INTENTOS = 1; // un solo reintento: si no sale, decide Eduardo
 const REF_PRODUCTO = /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i;
 
-export interface ConfigPiloto { activo: boolean; topeUsd: number; desde: string; lockHasta?: number; ultimaCorrida?: number; ultimoResumen?: string }
+export interface ConfigPiloto { token?: string; cadenaHasta?: number; activo: boolean; topeUsd: number; desde: string; lockHasta?: number; ultimaCorrida?: number; ultimoResumen?: string }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Doc = any;
@@ -133,7 +133,7 @@ async function mutarEscena(sb: SupabaseClient, userId: string, pid: string, escI
   if (!data) return;
   const p = data.data as Doc;
   const e = (p[lista] ?? []).find((y: Doc) => y.id === escId); if (!e) return;
-  fn(e, p); p.actualizado = Date.now();
+  fn(e, p); // no toca p.actualizado: esa marca es solo para ediciones tuyas en el navegador
   await sb.from('estudio_docs').update({ data: p, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('col', 'proyectos').eq('id', pid);
 }
 
@@ -158,7 +158,7 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
     for (const fila of filas ?? []) {
       if (!tiempo()) break;
       // Si alguien lo está editando en este momento, se deja para la siguiente vuelta.
-      if (!o.forzar && Date.now() - new Date(fila.updated_at as string).getTime() < 30_000) continue;
+      if (!o.forzar && Date.now() - (Number((fila.data as Doc)?.actualizado) || 0) < 10_000) continue;
       const p = fila.data as Doc; const pid = fila.id as string;
       const prod = refProducto(p);
       const enProduccion = !!p.produccion?.activo && c.activo;
@@ -276,4 +276,44 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
     await guardarConfig(sb, userId, { ...c2, lockHasta: 0, ultimaCorrida: Date.now(), ultimoResumen: resumen });
   }
   return { ...log, gastado: Math.round(usd * 100) / 100, tope: c.topeUsd, activo: c.activo };
+}
+
+/** ¿Queda trabajo para la siguiente vuelta? (algo generando, sin revisar o por producir) */
+export async function hayTrabajo(sb: SupabaseClient, userId: string): Promise<boolean> {
+  const c = await leerConfig(sb, userId);
+  if (!c.activo) return false;
+  const { data } = await sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'proyectos').eq('deleted', false);
+  for (const r of data ?? []) {
+    const p = r.data as Doc;
+    for (const x of [...((p?.escenas ?? []) as Doc[]).map((e) => e.frame), ...((p?.personajes ?? []) as Doc[]).map((y) => y.hoja)]) if (x?.estado === 'generando' && x.taskId) return true;
+    if (p?.produccion?.activo && !p.produccion.terminado) return true;
+  }
+  return false;
+}
+
+export async function tokenPiloto(sb: SupabaseClient, userId: string): Promise<string> {
+  const c = await leerConfig(sb, userId);
+  if (c.token) return c.token;
+  c.token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
+  await guardarConfig(sb, userId, c);
+  return c.token;
+}
+
+/** URL de este mismo despliegue para encadenar la siguiente vuelta. */
+export function urlPropia(): string | null {
+  if (process.env.VERCEL_ENV === 'production' && process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
+  return null;
+}
+
+/** Lanza (sin esperar) una corrida del trabajador en el servidor. */
+export async function dispararPiloto(sb: SupabaseClient, userId: string, cadena = false): Promise<boolean> {
+  const base = urlPropia(); if (!base) return false;
+  const t = await tokenPiloto(sb, userId);
+  const headers: Record<string, string> = {};
+  if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) headers['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  try {
+    const r = await fetch(`${base}/api/estudio/piloto/run?u=${userId}&t=${t}${cadena ? '&c=1' : ''}`, { method: 'POST', headers, cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    return r.ok;
+  } catch { return false; }
 }
