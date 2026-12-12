@@ -162,7 +162,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 export interface ResultadoMontaje { bytes: Uint8Array; duracion: number; log: string[] }
 
-export async function montar(o: {
+// Un solo montaje a la vez por instancia: con Fluid Compute varias llamadas
+// comparten la misma memoria, y 2-3 montajes 1080x1920 en paralelo la agotaban
+// ("instance was killed because it ran out of available memory").
+let turno: Promise<unknown> = Promise.resolve();
+function enFila<T>(fn: () => Promise<T>): Promise<T> {
+  const r = turno.then(fn, fn);
+  turno = r.catch(() => {});
+  return r;
+}
+
+export function montar(o: Parameters<typeof montarAhora>[0]): Promise<ResultadoMontaje> {
+  return enFila(() => montarAhora(o));
+}
+
+async function montarAhora(o: {
   tomas: Toma[];
   voz: Voz | null;
   overlays: TextoPantalla[];
@@ -203,7 +217,7 @@ export async function montar(o: {
         if (largo * lento < d) filtros.push(`tpad=stop_mode=clone:stop_duration=${(d - largo * lento + 0.1).toFixed(2)}`);
       }
       // Segmento intermedio: rápido y calidad alta. ultrafast/crf 17 pesaba ~10 Mbps y llenaba /tmp.
-      await ffmpeg([...(desde > 0 ? ['-ss', desde.toFixed(2)] : []), '-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'superfast', '-crf', '19', '-pix_fmt', 'yuv420p', segmentos[i]], dir);
+      await ffmpeg([...(desde > 0 ? ['-ss', desde.toFixed(2)] : []), '-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'superfast', '-crf', '19', '-threads', '2', '-pix_fmt', 'yuv420p', segmentos[i]], dir);
       await borrar(dir, src);
     }), 3);
     log.push(`Segmentos ${((Date.now() - t1) / 1000).toFixed(0)} s`);
@@ -228,7 +242,7 @@ export async function montar(o: {
       '-filter_complex', `[0:v]ass=textos.ass:fontsdir=${fonts}[v];[1:a]${o.voz ? 'loudnorm=I=-14:TP=-2:LRA=11,' : ''}apad[a]`,
       '-map', '[v]', '-map', '[a]',
       '-t', total.toFixed(3),
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-threads', '4', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '192k', '-ar', '44100',
       '-movflags', '+faststart',
       'final.mp4',
