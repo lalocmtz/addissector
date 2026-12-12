@@ -17,7 +17,7 @@ import { cargarReglas, pideProducto } from './cerebro';
 const COL = 'piloto';
 const MODELO_IMG = 'nano-banana-pro';
 const USD_IMG = 0.09;
-const MAX_INTENTOS = 1; // un solo reintento: si no sale, decide Eduardo
+const MAX_INTENTOS = 2; // hasta 2 reintentos solo en errores graves; si no sale, decide Eduardo
 const REF_PRODUCTO = /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i;
 
 export interface ConfigPiloto { token?: string; cadenaHasta?: number; activo: boolean; topeUsd: number; desde: string; lockHasta?: number; ultimaCorrida?: number; ultimoResumen?: string }
@@ -92,6 +92,33 @@ export async function reescribirPrompt(o: { titulo: string; descripcion: string;
   } catch { return null; }
 }
 
+const ANIMADOR = `Eres el agente Animador de un estudio de anuncios verticales 9:16 para Meta/TikTok. Te doy el CUADRO FINAL aprobado de una escena (la primera imagen del clip) y lo que dice la voz en ese momento. Escribe el prompt de imagen a video para que la animación salga a la primera.
+Formato: INGLÉS, 4 bloques en este orden y nada más:
+REFS: "The first frame is the provided image: begin on it with the same pose, expression, framing, light and location."
+SHOT: tipo de toma, lente en mm, UN solo movimiento de cámara simple (o cámara fija), la duración en segundos, "one continuous shot, no cuts".
+ACT: qué pasa segundo a segundo, basado en lo que SÍ se ve en la imagen (no inventes objetos, personas ni lugares que no estén). Una sola acción simple: los movimientos complejos deforman. La acción demuestra lo que dice la voz.
+LOCK: "Same characters, wardrobe, lighting and location as the first frame. Absolutely no subtitles, no captions, no text on screen, no logos."
+Reglas: si hay frasco de gotero, se queda vertical y cerrado salvo que la toma sea de gotas; las gotas salen de la pipeta, nunca se inclina ni se vierte el frasco, y el gotero nunca va cerca de los ojos. Etiqueta del frasco sin cambios. Nunca teléfonos ni pantallas. Hinchazón visible si la toma la pide, nunca heridas.
+Responde SOLO JSON: {"prompt_video": "...", "dur": segundos entre 3 y 10}`;
+
+export async function escribirPromptVideo(o: { imagenUrl: string; titulo?: string; descripcion?: string; vo?: string; texto?: string; dur?: number; emocion?: string; formato?: string; siguiente?: string; producto?: boolean }): Promise<{ prompt: string; dur: number | null } | null> {
+  const msg = await anthropic().messages.create({
+    model: MODEL, max_tokens: 900, system: ANIMADOR,
+    messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'url', url: o.imagenUrl } },
+      { type: 'text', text: `Escena: ${o.titulo ?? ''} — ${o.descripcion ?? ''}\nFormato visual: ${o.formato ?? '—'}\nVoz en este momento: ${o.vo || '—'}\nTexto en pantalla (se pone en edición, no en el video): ${o.texto || '—'}\nEmoción: ${o.emocion || '—'}\nDuración de la escena: ${o.dur ?? 5} s\nLa siguiente escena es: ${o.siguiente || 'ninguna (cierre)'}\nProducto en cuadro: ${o.producto ? 'sí' : 'no'}` },
+    ] }],
+  });
+  const t = msg.content.filter((c): c is Anthropic.Messages.TextBlock => c.type === 'text').map((c) => c.text).join('');
+  const m = t.match(/\{[\s\S]*\}/);
+  try {
+    const j = JSON.parse(m ? m[0] : t) as { prompt_video?: string; dur?: number };
+    if (!j.prompt_video || j.prompt_video.length < 40) return null;
+    const d = Number(j.dur);
+    return { prompt: j.prompt_video.trim(), dur: Number.isFinite(d) && d > 0 ? Math.max(3, Math.min(10, Math.round(d))) : null };
+  } catch { return null; }
+}
+
 export const limpiarFix = (t: string) => String(t || '').replace(/\s*FIX: [\s\S]*$/, '');
 
 // ---------------------------------------------------------------------------
@@ -144,7 +171,7 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
   if (!c.activo && !o.forzar) return { apagado: true, resumen: 'El piloto está apagado.' };
   if (c.lockHasta && c.lockHasta > Date.now()) return { corriendo: true, resumen: 'Ya hay una corrida en curso.' };
   c.lockHasta = Date.now() + maxMs + 15_000; await guardarConfig(sb, userId, c);
-  const log = { nuevos: 0, terminados: 0, revisados: 0, ok: 0, rehechos: 0, paraTi: 0, errores: 0 };
+  const log = { nuevos: 0, terminados: 0, revisados: 0, ok: 0, rehechos: 0, paraTi: 0, animados: 0, errores: 0 };
   let usd = await gastado(sb, userId, c.desde);
   const reglasPorMarca = new Map<string, string[]>();
   const reglasDe = async (marca?: string) => {
@@ -234,7 +261,8 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
               descripcion: `${e.titulo || ''} — ${e.descripcion || ''}`, prompt: limpiarFix(e.prompt_imagen),
             }) as { ok: boolean; problemas: string[]; correccion: string; notas?: string[] };
             const intento = e.qaIntentos ?? 0;
-            await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.assetId === fr.assetId) q.frame.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], notas: r.notas ?? [], intento, correccion: r.correccion ?? '', piloto: true }; if (r.ok) q.qaIntentos = 0; });
+            await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.assetId === fr.assetId) q.frame.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], notas: r.notas ?? [], intento, correccion: r.correccion ?? '', piloto: true }; if (r.ok) { q.qaIntentos = 0; q.aprobadoFrame = true; q.aprobadoAuto = true; } });
+            if (r.ok) e.aprobadoFrame = true;
             fr.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas ?? [], correccion: r.correccion ?? '' };
             log.revisados++; if (r.ok) log.ok++;
           }
@@ -260,18 +288,31 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
             });
             log.rehechos++;
           }
+          // 4) Cuadro aprobado: escribir el prompt de animación mirando la imagen final.
+          if (e.aprobadoFrame && e.frame?.estado === 'listo' && e.frame.assetId && e.promptVideoDe !== e.frame.assetId) {
+            const i = (p.escenas as Doc[]).findIndex((y) => y.id === e.id);
+            const b = ((p.guion?.beats ?? []) as Doc[]).find((x) => x.id === e.beat_id) ?? {};
+            const sig = (p.escenas as Doc[])[i + 1];
+            const pv = await escribirPromptVideo({ imagenUrl: urlAsset(sb, e.frame.assetId), titulo: e.titulo, descripcion: e.descripcion, vo: b.vo, texto: b.texto, dur: e.dur, emocion: e.emocion, formato: p.formato, siguiente: sig ? `${sig.titulo} — ${sig.descripcion ?? ''}` : '', producto: muestraProducto(p, e) });
+            if (pv) {
+              const asset = e.frame.assetId;
+              await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.assetId !== asset) return; if (q.prompt_video && !q.promptVideoDe) q.promptVideoAnterior = q.prompt_video; q.prompt_video = pv.prompt; q.promptVideoDe = asset; });
+              log.animados++;
+            }
+          }
         } catch { log.errores++; }
       }
       // ¿Terminó la producción de este storyboard? (todo bien o esperando a Eduardo)
       if (p.produccion?.activo && !p.produccion.terminado) {
         const { data: fresco } = await sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'proyectos').eq('id', pid).maybeSingle();
         const esc = ((fresco?.data as Doc)?.escenas ?? []) as Doc[];
-        const listo = esc.length > 0 && esc.every((e) => e.frame?.qa?.estado === 'ok' || (e.frame?.qa?.estado === 'falla' && (e.qaIntentos ?? 0) >= MAX_INTENTOS) || e.aprobadoFrame);
-        if (listo && fresco) { const d = fresco.data as Doc; d.produccion = { ...d.produccion, terminado: true, fin: Date.now() }; await sb.from('estudio_docs').update({ data: d, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('col', 'proyectos').eq('id', pid); }
+        const listo = esc.length > 0 && esc.every((e) => (e.aprobadoFrame && e.promptVideoDe === e.frame?.assetId) || (e.frame?.qa?.estado === 'falla' && (e.qaIntentos ?? 0) >= MAX_INTENTOS && !e.aprobadoFrame));
+        const sinPresupuesto = !cabe();
+        if ((listo || sinPresupuesto) && fresco) { const d = fresco.data as Doc; d.produccion = { ...d.produccion, terminado: true, fin: Date.now(), sinPresupuesto: !listo && sinPresupuesto }; await sb.from('estudio_docs').update({ data: d, updated_at: new Date().toISOString() }).eq('user_id', userId).eq('col', 'proyectos').eq('id', pid); }
       }
     }
   } finally {
-    const resumen = `Mandé ${log.nuevos} nuevas, terminé ${log.terminados}, revisé ${log.revisados} (${log.ok} bien), rehice ${log.rehechos}, ${log.paraTi} esperan tu ojo. Gastado $${usd.toFixed(2)} de $${c.topeUsd}.`;
+    const resumen = `Mandé ${log.nuevos} nuevas, terminé ${log.terminados}, revisé ${log.revisados} (${log.ok} bien), rehice ${log.rehechos}, escribí ${log.animados} prompts de animación, ${log.paraTi} esperan tu ojo. Gastado $${usd.toFixed(2)} de $${c.topeUsd}.`;
     const c2 = await leerConfig(sb, userId);
     await guardarConfig(sb, userId, { ...c2, lockHasta: 0, ultimaCorrida: Date.now(), ultimoResumen: resumen });
   }
