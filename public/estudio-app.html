@@ -1246,7 +1246,7 @@ async function producirStoryboard(p) {
     if (f.qa && f.qa.estado === 'ok') { e.aprobadoFrame = true; e.aprobadoAuto = true; }
     else if (f.qa && f.qa.estado === 'falla') { f.qa = null; e.qaIntentos = 0; } } });
   const estiloHoja = p.formato === 'ugc' || p.formato === 'hibrido' || !FORMATOS[p.formato] ? 'Photorealistic casting photo, real skin texture, no beauty filter' : FORMATOS[p.formato].estilo;
-  await mutar(p.id, x => { x.produccion = { activo: true, desde: Date.now(), estiloHoja, terminado: false, sinPresupuesto: false, topeUsd: Math.round((x.escenas.length + x.personajes.length) * MODELOS_IMG['nano-banana-pro'].usd * 1.35 * 100) / 100 }; });
+  await mutar(p.id, x => { const mImg = MODELOS_IMG[S.ajustes.modeloImg] ? S.ajustes.modeloImg : 'nano-banana-pro'; x.produccion = { activo: true, desde: Date.now(), estiloHoja, modeloImg: mImg, terminado: false, sinPresupuesto: false, topeUsd: Math.round((x.escenas.length + x.personajes.length) * MODELOS_IMG[mImg].usd * 1.35 * 100) / 100 }; });
   let pl = S.piloto || await apr('piloto_estado', {});
   if (!pl.activo) pl = await apr('piloto_config', { activo: true });
   S.piloto = pl;
@@ -1605,7 +1605,7 @@ function vistaStory(p) {
           })()
         : el('div', null,
             el('b', null, 'Producir storyboard (todo en automático)'),
-            el('p', { class: 'note' }, `Genera lo que falta, revisa cada cuadro y corrige solo los errores graves (hasta 2 reintentos). Lo que pasa se aprueba solo y le escribe su prompt de animación. Tú solo ves el resultado. Presupuesto de este video: ${fmtUSD(Math.round(prodN * MODELOS_IMG['nano-banana-pro'].usd * 1.35 * 100) / 100)}. Lo menor (texto chico de la etiqueta, tono de piel, encuadre) queda como nota. No genera clips.`),
+            el('p', { class: 'note' }, `Genera lo que falta, revisa cada cuadro y corrige solo los errores graves (hasta 2 reintentos). Lo que pasa se aprueba solo y le escribe su prompt de animación. Tú solo ves el resultado. Modelo: ${MODELOS_IMG[S.ajustes.modeloImg].nombre} (cámbialo en Ajustes). Presupuesto de este video: ${fmtUSD(Math.round(prodN * MODELOS_IMG[S.ajustes.modeloImg].usd * 1.35 * 100) / 100)}. Lo menor (texto chico de la etiqueta, tono de piel, encuadre) queda como nota. No genera clips.`),
             btn('Producir storyboard', 'producir', () => producirStoryboard(p), 'btn pri'))));
   }
   const nImgs = p.personajes.length + p.escenas.length;

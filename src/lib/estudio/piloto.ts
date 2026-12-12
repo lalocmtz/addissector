@@ -15,8 +15,13 @@ import { herramienta, guardarDesdeUrl, urlAsset } from './kie';
 import { cargarReglas, pideProducto } from './cerebro';
 
 const COL = 'piloto';
-const MODELO_IMG = 'nano-banana-pro';
-const USD_IMG = 0.09;
+// Modelo de imagen por video: data.produccion.modeloImg (lo elige el botón "Producir storyboard"
+// según Ajustes). Si no viene o no es conocido, Nano Banana Pro.
+const MODELOS_IMG: Record<string, { usd: number; maxRefs: number }> = {
+  'nano-banana-pro': { usd: 0.09, maxRefs: 8 },
+  'nano-banana-2': { usd: 0.04, maxRefs: 10 },
+};
+const MODELO_DEF = 'nano-banana-pro';
 const MAX_INTENTOS = 2; // hasta 2 reintentos solo en errores graves; si no sale, decide Eduardo
 const REF_PRODUCTO = /frasco|producto|empaque|bote|botella|envase|tubo|crema|kit/i;
 
@@ -189,6 +194,9 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
       const p = fila.data as Doc; const pid = fila.id as string;
       const prod = refProducto(p);
       const enProduccion = !!p.produccion?.activo && c.activo;
+      const MODELO_IMG = MODELOS_IMG[p.produccion?.modeloImg] ? String(p.produccion.modeloImg) : MODELO_DEF;
+      const USD_IMG = MODELOS_IMG[MODELO_IMG].usd;
+      const MAX_REFS = MODELOS_IMG[MODELO_IMG].maxRefs;
       // Presupuesto del video: lo que el piloto ya gastó en él desde que empezó a producirlo.
       let usdVideo = 0;
       const topeVideo = Number(p.produccion?.topeUsd) || Infinity;
@@ -216,7 +224,7 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
           if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && cabe() && (per.intentosHoja ?? 0) < 3) {
             const urls = ((per.refs ?? []) as string[]).map((id) => (p.refs ?? []).find((r: Doc) => r.id === id)).filter((r: Doc) => r?.assetId).map((r: Doc) => urlAsset(sb, r.assetId));
             const prompt = `${p.produccion.estiloHoja || 'Photorealistic casting photo, real skin texture, no beauty filter'}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
-            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '16:9', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls.slice(0, MAX_REFS), aspect_ratio: '16:9', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
             usd += USD_IMG; usdVideo += USD_IMG;
             await mutarEscena(sb, userId, pid, per.id, (q) => { q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosHoja = (q.intentosHoja ?? 0) + 1; }, 'personajes');
             per.hoja = { estado: 'generando' }; log.nuevos++;
@@ -230,7 +238,7 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
           // 0) En producción: generar los cuadros que faltan (cuando sus personajes ya tienen hoja).
           if (enProduccion && (!e.frame || e.frame.estado === 'error') && e.prompt_imagen && hojasListas(e) && cabe() && (e.intentosNuevo ?? 0) < 3) {
             const { prompt, urls } = armarFrame(sb, p, e);
-            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls.slice(0, MAX_REFS), aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto_nueva', _usd: USD_IMG }) as { taskId: string };
             usd += USD_IMG; usdVideo += USD_IMG;
             await mutarEscena(sb, userId, pid, e.id, (q) => { q.frame = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: MODELO_IMG, usd: USD_IMG, piloto: true }; q.intentosNuevo = (q.intentosNuevo ?? 0) + 1; q.aprobadoFrame = false; });
             log.nuevos++; continue;
@@ -275,7 +283,7 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
             if (!nuevo) { log.errores++; continue; }
             const e2 = { ...e, prompt_imagen: nuevo.prompt_imagen, producto: nuevo.producto };
             const { prompt, urls } = armarFrame(sb, p, e2);
-            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls, aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto', _usd: USD_IMG }) as { taskId: string };
+            const t = await herramienta(sb, userId, 'crear_tarea', { model: MODELO_IMG, input: { prompt, image_input: urls.slice(0, MAX_REFS), aspect_ratio: '9:16', resolution: '2K', output_format: 'png' }, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto', _usd: USD_IMG }) as { taskId: string };
             usd += USD_IMG; usdVideo += USD_IMG;
             await mutarEscena(sb, userId, pid, e.id, (q) => {
               if (q.frame?.assetId) q.historial = [{ assetId: q.frame.assetId, kieUrl: q.frame.kieUrl, kieAt: q.frame.kieAt, subido: q.frame.subido, fecha: Date.now() }, ...(q.historial ?? [])].slice(0, 6);
