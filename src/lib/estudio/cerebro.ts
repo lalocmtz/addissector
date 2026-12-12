@@ -121,6 +121,7 @@ CRÍTICO (se rehace):
 MENOR (solo nota, se aprueba):
 - Texto chico de la etiqueta con letras raras (se arregla en posproducción, no regenerando), iconos de la etiqueta distintos.
 - Diferencias leves con la hoja: tono de piel un poco distinto, pelo, ropa de otro color, complexión algo distinta, ojos.
+- TOMAS DE RESULTADO (semana 4 en adelante, "después", el evento final de una transformación): que el personaje se vea MENOS hinchado que su hoja (cara más definida, panza plana, ropa que cierra) es lo CORRECTO, no es error. Lo crítico ahí es lo contrario: que se vea igual de inflado que al inicio, que la panza parezca de embarazo, o que sea otra persona o quede delgadísimo.
 - Encuadre, ángulo, expresión, luz, fondo, extras en segundo plano (el tipo de render, foto vs animación, NO es menor).
 - La hinchazón o el cambio se nota menos de lo ideal pero se entiende.
 
