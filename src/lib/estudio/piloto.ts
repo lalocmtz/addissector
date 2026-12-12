@@ -26,7 +26,9 @@ const MODELOS_IMG: Record<string, { usd: number; maxRefs: number }> = {
 const MODELO_DEF = 'nano-banana-pro';
 // Respaldo cuando el filtro de Google bloquea un cuadro u hoja: se reintenta solo con otro proveedor.
 // Paso 1: Seedream 4.5 (ByteDance, $0.0325). Paso 2: GPT Image 2 (OpenAI, 2K $0.05). Después queda para Eduardo.
+// Paso 0 (cuadros): el mismo modelo con el prompt suavizado por el reescritor.
 const RESPALDOS: { modelo: string; usd: number }[] = [
+  { modelo: 'suave', usd: 0 },
   { modelo: 'seedream/4.5-edit', usd: 0.0325 },
   { modelo: 'gpt-image-2-image-to-image', usd: 0.05 },
 ];
@@ -34,7 +36,7 @@ const BLOQUEO = /declined|content polic|sensitive|safety|prohibit|blocked|violat
 /** Modelo e input de KIE según el proveedor (cada uno nombra distinto sus campos). */
 function tareaImagen(modeloBase: string, respaldo: number, prompt: string, urls: string[], ar: '9:16' | '16:9', maxRefs: number): { model: string; input: Record<string, unknown>; usd: number } {
   const r = respaldo > 0 ? RESPALDOS[Math.min(respaldo, RESPALDOS.length) - 1] : null;
-  if (!r) return { model: modeloBase, input: { prompt, image_input: urls.slice(0, maxRefs), aspect_ratio: ar, resolution: '2K', output_format: 'png' }, usd: MODELOS_IMG[modeloBase].usd };
+  if (!r || r.modelo === 'suave') return { model: modeloBase, input: { prompt, image_input: urls.slice(0, maxRefs), aspect_ratio: ar, resolution: '2K', output_format: 'png' }, usd: MODELOS_IMG[modeloBase].usd };
   if (r.modelo.startsWith('seedream')) {
     return urls.length
       ? { model: 'seedream/4.5-edit', input: { prompt, image_urls: urls.slice(0, 10), aspect_ratio: ar, quality: 'basic', nsfw_checker: false }, usd: r.usd }
@@ -251,14 +253,14 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
               per.hoja = { ...h, estado: 'error' }; if (bloq) per.respaldo = (per.respaldo ?? 0) + 1;
             }
           }
-          if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && cabe() && (per.intentosHoja ?? 0) < 3 + (per.respaldo ?? 0) && (per.respaldo ?? 0) <= RESPALDOS.length) {
+          if (enProduccion && (!per.hoja || per.hoja.estado === 'error') && per.prompt_hoja && cabe() && (per.intentosHoja ?? 0) < 3 + (per.respaldo ?? 0) && (per.respaldo ?? 0) < RESPALDOS.length) {
             const urls = ((per.refs ?? []) as string[]).map((id) => (p.refs ?? []).find((r: Doc) => r.id === id)).filter((r: Doc) => r?.assetId).map((r: Doc) => urlAsset(sb, r.assetId));
             const estilizado = esEstilizado(per.prompt_hoja) || esEstilizado(p.produccion.estiloHoja || '');
             const estilo = p.produccion.estiloHoja || (estilizado ? ESTILO_HOJA_3D : 'Photorealistic casting photo, real skin texture, no beauty filter');
             const prompt = estilizado
               ? `${estilo}. Character turnaround sheet of ONE animated character, three views side by side in one image: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Plain light grey background, soft even light, identical outfit in all three, same stylized 3D animated look in all three views. ${per.prompt_hoja}. No text, no labels.`
               : `${estilo}. Character reference sheet, three views of the SAME person in one image side by side: (1) straight-on face close-up, (2) three-quarter full body, (3) full profile. Neutral light grey background, even 5600K studio light, identical wardrobe in all three. ${per.prompt_hoja}. No text, no labels.`;
-            const tk = tareaImagen(MODELO_IMG, per.respaldo ?? 0, prompt, urls, '16:9', MAX_REFS);
+            const tk = tareaImagen(MODELO_IMG, per.respaldo ? per.respaldo + 1 : 0, prompt, urls, '16:9', MAX_REFS);
             const t = await herramienta(sb, userId, 'crear_tarea', { model: tk.model, input: tk.input, _marca: p.marca, _proyecto: pid, _escena: per.id, _origen: 'piloto_nueva', _usd: tk.usd }) as { taskId: string };
             usd += tk.usd; usdVideo += tk.usd;
             await mutarEscena(sb, userId, pid, per.id, (q) => { q.hoja = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: tk.model, usd: tk.usd, piloto: true }; q.intentosHoja = (q.intentosHoja ?? 0) + 1; }, 'personajes');
@@ -272,6 +274,15 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
         try {
           // 0) En producción: generar los cuadros que faltan (cuando sus personajes ya tienen hoja).
           if (enProduccion && (!e.frame || e.frame.estado === 'error') && e.prompt_imagen && hojasListas(e) && cabe() && (e.intentosNuevo ?? 0) < 3 + (e.respaldo ?? 0) && (e.respaldo ?? 0) <= RESPALDOS.length) {
+            // Bloqueado una vez por el filtro: primero se suaviza el prompt (sin gasto de imagen).
+            if (e.respaldo === 1 && !e.suavizado) {
+              const personajes = ((e.personajes ?? []) as string[]).map((id) => (p.personajes ?? []).find((y: Doc) => y.id === id)).filter(Boolean).map((y: Doc) => ({ nombre: y.nombre, descripcion: y.descripcion }));
+              const nuevo = await reescribirPrompt({ titulo: e.titulo, descripcion: e.descripcion, prompt: e.prompt_imagen, problemas: ['El filtro de contenido de Google bloqueó esta imagen. Reescribe la misma escena de forma neutral y familiar: ropa completa, sin piel descubierta, sin palabras de cuerpo, dolor, médico, hinchazón extrema ni edad infantil; adultos claramente adultos.'], personajes, formato: p.formato, reglas: await reglasDe(p.marca) });
+              if (nuevo) {
+                e.prompt_imagen = nuevo.prompt_imagen;
+                await mutarEscena(sb, userId, pid, e.id, (q) => { q.promptAnterior = limpiarFix(q.prompt_imagen); q.prompt_imagen = nuevo.prompt_imagen; q.suavizado = true; q.notaPiloto = 'Prompt suavizado por bloqueo del filtro. ' + nuevo.nota; });
+              }
+            }
             const { prompt, urls } = armarFrame(sb, p, e);
             const tk = tareaImagen(MODELO_IMG, e.respaldo ?? 0, prompt, urls, '9:16', MAX_REFS);
             const t = await herramienta(sb, userId, 'crear_tarea', { model: tk.model, input: tk.input, _marca: p.marca, _proyecto: pid, _escena: e.id, _origen: 'piloto_nueva', _usd: tk.usd }) as { taskId: string };
@@ -290,7 +301,7 @@ export async function pasoPiloto(sb: SupabaseClient, userId: string, o: { maxMs?
               log.terminados++;
             } else if (st.state === 'fail') {
               const bloq = BLOQUEO.test(st.failMsg || '');
-              await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.taskId === f.taskId) { Object.assign(q.frame, { estado: 'error', error: (bloq && (q.respaldo ?? 0) < RESPALDOS.length ? 'Bloqueado por el filtro; reintentando con ' + RESPALDOS[q.respaldo ?? 0].modelo.split(/[/-]/)[0] + '. ' : '') + (st.failMsg || 'KIE no pudo generarlo') }); if (bloq) q.respaldo = (q.respaldo ?? 0) + 1; } });
+              await mutarEscena(sb, userId, pid, e.id, (q) => { if (q.frame?.taskId === f.taskId) { Object.assign(q.frame, { estado: 'error', error: (bloq && (q.respaldo ?? 0) < RESPALDOS.length ? 'Bloqueado por el filtro; reintentando ' + (RESPALDOS[q.respaldo ?? 0].modelo === 'suave' ? 'con el prompt suavizado' : 'con ' + RESPALDOS[q.respaldo ?? 0].modelo.split(/[/-]/)[0]) + '. ' : '') + (st.failMsg || 'KIE no pudo generarlo') }); if (bloq) q.respaldo = (q.respaldo ?? 0) + 1; } });
               continue;
             } else continue;
           }
