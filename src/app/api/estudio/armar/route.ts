@@ -7,6 +7,7 @@
 //   → { id (MP4), duracion, vozId, tramos: [{id, t0, t1}], log }
 // =============================================================================
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { err, sesion } from '@/lib/clonador/servidor';
 import { generarVoz, getElevenKey } from '@/lib/clonador/voz';
@@ -63,13 +64,30 @@ export async function POST(req: NextRequest) {
   const textoVoz = (p.voz?.texto ?? '').trim() || porToma || limpiarVo(p.guion?.vo ?? '');
   if (!textoVoz) return err('El guion no tiene texto de voz');
 
-  let g;
-  try {
-    g = await generarVoz(eleven, { texto: textoVoz, voiceId: b.voiceId, modelo: b.modelo || 'eleven_multilingual_v2', velocidad: Number(b.velocidad) || 1 });
-  } catch (e) {
-    return err(e instanceof Error ? e.message : 'ElevenLabs falló', 502);
+  // La voz se guarda por texto+voz+velocidad: si el montaje falla y se reintenta,
+  // no se vuelve a pagar ElevenLabs.
+  const modelo = b.modelo || 'eleven_multilingual_v2';
+  const velocidad = Number(b.velocidad) || 1;
+  const clave = createHash('sha1').update([textoVoz, b.voiceId, modelo, velocidad].join('|')).digest('hex').slice(0, 24);
+  const { data: cache } = await s.sb.from('estudio_docs').select('data').eq('user_id', s.userId).eq('col', 'voz_cache').eq('id', clave).maybeSingle();
+  let g: { duracion: number; palabras: Voz['palabras'] };
+  let vozAssetId: string;
+  const c = cache?.data as { assetId?: string; duracion?: number; palabras?: Voz['palabras'] } | null;
+  if (c?.assetId && c.palabras?.length) {
+    g = { duracion: Number(c.duracion) || 0, palabras: c.palabras };
+    vozAssetId = c.assetId;
+  } else {
+    let gen;
+    try {
+      gen = await generarVoz(eleven, { texto: textoVoz, voiceId: b.voiceId, modelo, velocidad });
+    } catch (e) {
+      return err(e instanceof Error ? e.message : 'ElevenLabs falló', 502);
+    }
+    const vozAsset = await guardarAsset(s.sb, s.userId, gen.audio, 'audio/mpeg');
+    g = { duracion: gen.duracion, palabras: gen.palabras };
+    vozAssetId = vozAsset.id;
+    await s.sb.from('estudio_docs').upsert({ user_id: s.userId, col: 'voz_cache', id: clave, data: { assetId: vozAssetId, duracion: gen.duracion, palabras: gen.palabras, fecha: Date.now() }, deleted: false, updated_at: new Date().toISOString() }).then(() => null, () => null);
   }
-  const vozAsset = await guardarAsset(s.sb, s.userId, g.audio, 'audio/mpeg');
 
   // Cada toma dura lo que dura su parte de la voz (si la voz salió de las tomas).
   const usaTomas = !(p.voz?.texto ?? '').trim() && !!porToma;
@@ -86,7 +104,7 @@ export async function POST(req: NextRequest) {
     }
     return { id: x.id, dur, desc: '', prompt: '', fuente: 'ia', estado: 'listo', clipUrl: urlAsset(s.sb, x.assetId), desde: x.desde };
   });
-  const voz: Voz = { voiceId: b.voiceId, voiceName: undefined, audioUrl: urlAsset(s.sb, vozAsset.id), audioPath: '', duracion: g.duracion, palabras: g.palabras, modelo: b.modelo || 'eleven_multilingual_v2' };
+  const voz: Voz = { voiceId: b.voiceId, voiceName: undefined, audioUrl: urlAsset(s.sb, vozAssetId), audioPath: '', duracion: g.duracion, palabras: g.palabras, modelo };
 
   // Tiempos finales (montar estira todo para cubrir la voz).
   const base = tomas.reduce((t, x) => t + x.dur, 0);
@@ -100,7 +118,7 @@ export async function POST(req: NextRequest) {
   try {
     const r = await montar({ tomas, voz, overlays, subtitulos: b.subtitulos !== false, fontsDir: path.join(process.cwd(), 'assets', 'fonts') });
     const final = await guardarAsset(s.sb, s.userId, r.bytes, 'video/mp4');
-    return NextResponse.json({ id: final.id, duracion: Math.round(r.duracion * 10) / 10, vozId: vozAsset.id, tramos, log: r.log });
+    return NextResponse.json({ id: final.id, duracion: Math.round(r.duracion * 10) / 10, vozId: vozAssetId, tramos, log: r.log });
   } catch (e) {
     return err(e instanceof Error ? e.message : 'No se pudo armar el video', 500);
   }

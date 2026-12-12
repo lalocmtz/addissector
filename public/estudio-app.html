@@ -1811,7 +1811,8 @@ function cardArmarConVoz(p, activos) {
     try {
       const r = await fetch('/api/estudio/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ proyectoId: p.id, voiceId, velocidad: Number(vel.value), subtitulos: (p.armado && p.armado.subtitulos) ?? true, textos: (p.armado && p.armado.textos) ?? false }) });
-      const d = await r.json(); if (!r.ok) throw new Error(d.error || 'No se pudo armar');
+      const txt = await r.text(); let d; try { d = JSON.parse(txt); } catch { throw new Error(r.status === 504 || /timed out|An error o/i.test(txt) ? 'El servidor tardó demasiado armando el video. Dale "Volver a armar": la voz ya quedó guardada y no se cobra otra vez.' : 'El servidor respondió con un error (' + r.status + '). Intenta de nuevo.'); }
+      if (!r.ok) throw new Error(d.error || 'No se pudo armar');
       await mutar(p.id, x => { x.armado = Object.assign({}, x.armado, { estado: 'listo', assetId: d.id, vozId: d.vozId, duracion: d.duracion, tramos: d.tramos, fecha: Date.now() }); });
       toast('Video armado: ' + d.duracion + ' s');
     } catch (e) {

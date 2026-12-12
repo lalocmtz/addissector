@@ -46,6 +46,13 @@ async function duracionDe(archivo: string, cwd: string): Promise<number> {
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
 }
 
+/** Corre tareas con un máximo de n a la vez. */
+async function enPool(tareas: (() => Promise<unknown>)[], n: number): Promise<void> {
+  let i = 0;
+  const trabajador = async () => { while (i < tareas.length) { const k = i++; await tareas[k](); } };
+  await Promise.all(Array.from({ length: Math.min(n, tareas.length) }, trabajador));
+}
+
 async function bajar(url: string, destino: string): Promise<void> {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error(`No se pudo descargar ${url.slice(0, 80)}… (${r.status})`);
@@ -140,11 +147,16 @@ export async function montar(o: {
     const durs = tomas.map((t) => Math.max(0.8, t.dur * factor));
     if (Math.abs(factor - 1) > 0.02) log.push(`Duraciones ajustadas ×${factor.toFixed(2)} para cubrir ${meta.toFixed(1)} s`);
 
-    const segmentos: string[] = [];
-    for (let i = 0; i < tomas.length; i++) {
+    // Bajar todo en paralelo y codificar los segmentos de 3 en 3: en serie, un
+    // reel de 27 tomas pasaba de los 300 s que da Vercel.
+    const t0 = Date.now();
+    await enPool(tomas.map((t, i) => () => bajar(t.clipUrl as string, path.join(dir, `in${i}.mp4`))), 8);
+    log.push(`Descarga ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    const segmentos: string[] = tomas.map((_, i) => `seg${i}.mp4`);
+    const t1 = Date.now();
+    await enPool(tomas.map((t, i) => async () => {
       const src = `in${i}.mp4`;
-      await bajar(tomas[i].clipUrl as string, path.join(dir, src));
-      const desde = Math.max(0, tomas[i].desde ?? 0);
+      const desde = Math.max(0, t.desde ?? 0);
       const largo = Math.max(0, (await duracionDe(src, dir)) - desde);
       const d = durs[i];
       const filtros = [`scale=${W}:${H}:force_original_aspect_ratio=increase`, `crop=${W}:${H}`, `fps=${FPS}`, 'setsar=1'];
@@ -153,10 +165,10 @@ export async function montar(o: {
         filtros.push(`setpts=${lento.toFixed(3)}*PTS`);
         if (largo * lento < d) filtros.push(`tpad=stop_mode=clone:stop_duration=${(d - largo * lento + 0.1).toFixed(2)}`);
       }
-      const out = `seg${i}.mp4`;
-      await ffmpeg([...(desde > 0 ? ['-ss', desde.toFixed(2)] : []), '-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', out], dir);
-      segmentos.push(out);
-    }
+      // Segmento intermedio: ultrafast y calidad alta; la compresión real la hace el render final.
+      await ffmpeg([...(desde > 0 ? ['-ss', desde.toFixed(2)] : []), '-i', src, '-an', '-vf', filtros.join(','), '-t', d.toFixed(3), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '17', '-pix_fmt', 'yuv420p', segmentos[i]], dir);
+    }), 3);
+    log.push(`Segmentos ${((Date.now() - t1) / 1000).toFixed(0)} s`);
 
     await writeFile(path.join(dir, 'lista.txt'), segmentos.map((s) => `file '${s}'`).join('\n'));
     await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-c', 'copy', 'cuerpo.mp4'], dir);
@@ -182,7 +194,9 @@ export async function montar(o: {
       '-movflags', '+faststart',
       'final.mp4',
     );
+    const t2 = Date.now();
     await ffmpeg(args, dir);
+    log.push(`Render final ${((Date.now() - t2) / 1000).toFixed(0)} s`);
     const bytes = new Uint8Array(await readFile(path.join(dir, 'final.mp4')));
     log.push(`${tomas.length} tomas · ${total.toFixed(1)} s · ${(bytes.byteLength / 1048576).toFixed(1)} MB`);
     return { bytes, duracion: total, log };
