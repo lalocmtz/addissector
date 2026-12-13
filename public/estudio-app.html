@@ -188,6 +188,7 @@ details summary{cursor:pointer;font-weight:600}
   <aside>
     <div id="marcaBox"></div>
     <button class="btn pri" id="btnNuevo">+ Nuevo anuncio</button>
+    <button class="btn" id="btnBroll" title="Tomas sueltas y realistas del producto para montar con voz">+ Tomas B-roll</button>
     <h2>Proyectos</h2>
     <div id="lista"><p class="muted" style="padding:8px">Cargando proyectos…</p></div>
   </aside>
@@ -334,6 +335,8 @@ const MODELOS_VID = {
   'google/gemini-omni-flash-1-2': { nombre: 'Gemini Omni 1.2 Flash', usdS: 0.02, min: 3, max: 15, maxFL: 10 },
   'bytedance/seedance-2': { nombre: 'Seedance 2.0', usdS: 0.057, min: 4, max: 15, maxFL: 15 },
   'kling-3.0/video': { nombre: 'Kling 3.0', usdS: 0.0755, min: 3, max: 15, maxFL: 15 },
+  // Veo 3.1 Lite en KIE: precio por clip (1080p ≈ 35 créditos), 4, 6 u 8 s. El más realista para tomas de producto.
+  'veo-3-1': { nombre: 'Veo 3.1 Lite (más realista)', usdS: 0.175 / 8, porVideo: 0.175, min: 4, max: 8, maxFL: 8 },
 };
 const VOCES = [
   ['cjVigY5qzO86Huf0OWal', 'Eric · tranquilo, confiable'], ['IKne3meq5aSn9XLyUdCD', 'Charlie · grave'], ['iP95p4xoKVk53GoZ742B', 'Chris · carismático'],
@@ -478,7 +481,7 @@ async function crearProyecto() {
     duracion: 30, avatar: '', notas: '', conceptos: [], concepto: null, guion: { beats: [], vo: '' }, refs: [], personajes: [], escenas: [],
     voz: { texto: '', voice: 'cjVigY5qzO86Huf0OWal', speed: 1 }, entrega: { orden: [], audio: 'mantener' }, creado: Date.now(), actualizado: Date.now(),
   };
-  S.proyectos.set(id, p); S.actual = id; S.tab = 'idea'; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; render();
+  S.proyectos.set(id, p); S.actual = id; S.tab = 'idea'; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; S.showBroll = false; render();
   if (S.db) try { await S.db.doc('proyectos/' + id).set(p); } catch (e) { toast('No se pudo guardar el proyecto: ' + (e.message || e.code)); }
 }
 
@@ -503,6 +506,159 @@ async function animarImagenes(files) {
   S.proyectos.set(id, p); S.actual = id; S.tab = 'anim'; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; render();
   if (S.db) await S.db.doc('proyectos/' + id).set(p);
   toast(`${escenas.length} imagen${escenas.length > 1 ? 'es' : ''} lista${escenas.length > 1 ? 's' : ''}. Revisa el prompt y dale "Animar".`, 6000);
+}
+
+// ================= Tomas B-roll =================
+// Tomas sueltas y realistas del producto (manos, gotero, vaso, mujeres distintas)
+// para montar con voz en off. Cada toma: 1 foto (Nano Banana 2) + 1 clip.
+const BROLL_ESTILO = 'Photorealistic vertical 9:16 still frame from handheld UGC footage recorded at home, natural window daylight, slightly imperfect exposure and framing, real skin texture with pores and fine lines, natural short nails, no beauty filter, no studio look, everyday Mexican home, shallow depth of field.';
+const BROLL_MODELO_VID = 'veo-3-1';
+const BANCO_BROLL = {
+  herbasana: [
+    { titulo: 'Frasco en mano, gira la etiqueta', descripcion: 'Mano de mujer (46) sostiene el frasco cerrado en un baño luminoso y lo gira poquito para que brille el vidrio.', producto: true, dur: 6,
+      prompt_imagen: `${BROLL_ESTILO} Extreme close-up of a woman's hand (46 years old, warm medium-brown skin, short natural nails, thin gold ring) holding the Herbasana amber glass dropper bottle at chest height in a bright bathroom with white tiles and a marble counter softly out of focus behind. Fingers wrap the lower half of the bottle, the label faces the camera and is fully readable. The bottle is closed with its black dropper cap and stands upright in her hand.`,
+      prompt_video: 'One continuous handheld shot, no cuts. The hand slowly turns the closed bottle a quarter turn to the left and back so light glints on the amber glass, with the gentle natural micro-shake of a hand-held camera. The bottle stays upright, closed and identical: same label, same shape, same black dropper cap; the label text never morphs. Real room sound only, no music, no speech, no text on screen.' },
+    { titulo: 'Lo presenta junto a su cara', descripcion: 'Mujer de 52 en su cocina en la mañana, frasco junto a la mejilla, sonrisa leve y asiente.', producto: true, dur: 6,
+      prompt_imagen: `${BROLL_ESTILO} Medium close-up at eye level of a 52-year-old Mexican woman with shoulder-length dark brown wavy hair, warm tan skin, natural expression lines, wearing a soft olive-green knit sweater, standing in a sunny home kitchen. She holds the closed Herbasana amber dropper bottle upright next to her cheek with the label facing the camera and gives a small, genuine closed-mouth smile. The bottle is about the length of her hand, smaller than her face.`,
+      prompt_video: "One continuous handheld shot filmed at arm's length, no cuts. She looks into the lens, raises her eyebrows slightly and nods once with a small smile, then brings the bottle a little closer to the lens and back, keeping it upright. Natural blinking and breathing. The bottle stays closed, upright and identical, label readable. She does not speak. Room tone only, no music, no text." },
+    { titulo: 'Desenrosca y saca la pipeta', descripcion: 'Manos (45) en la barra de la cocina: el frasco parado, desenrosca la tapa-gotero y saca la pipeta con líquido ámbar. Toma difícil: pruébala primero.', producto: true, dur: 6, dificil: true,
+      prompt_imagen: `${BROLL_ESTILO} Close-up from slightly above of a woman's two hands (around 45 years old, light-olive skin, short nude nails) at a light wooden kitchen counter. The Herbasana amber glass dropper bottle stands upright on the counter, label facing the camera; one hand holds the bottle steady at its base and the other hand's fingers grip the black dropper cap, about to unscrew it. A clear glass of water sits blurred in the background.`,
+      prompt_video: 'One continuous close-up, no cuts, steady handheld. The hand unscrews the black dropper cap a few turns and lifts it straight up, slowly pulling the long glass pipette out of the bottle; the pipette is half filled with amber liquid and a single drop hangs from its tip. The bottle stays upright on the counter the whole time and is never tilted, squeezed or poured. Same label, same bottle shape. Soft room sound, no music, no text.' },
+    { titulo: 'Gotas al vaso (macro)', descripcion: 'Macro: la pipeta vertical sobre un vaso de agua; caen 3 gotas ámbar que se abren en remolino dorado. Sin frasco en cuadro.', producto: false, dur: 4,
+      prompt_imagen: `${BROLL_ESTILO} Macro close-up at counter height of a clear drinking glass of water on a light kitchen counter in soft morning light. A woman's hand (short natural nails) holds a slim glass pipette with a black rubber bulb vertically above the glass, its tip a few centimetres over the water; a single amber drop is forming at the tip.`,
+      prompt_video: 'One continuous macro shot, no cuts, slight handheld drift. Her thumb gently presses the black bulb and three amber drops fall one by one from the pipette tip into the water, each drop blooming into a soft golden swirl that slowly spreads through the glass. The pipette stays vertical. Real physics, water ripples, quiet kitchen sound, no music, no text.' },
+    { titulo: 'Pone las gotas en su vaso', descripcion: 'Mujer de 41, chongo y playera blanca, a las 7 am en su cocina: gotas con la pipeta al vaso y mira a cámara.', producto: false, dur: 6,
+      prompt_imagen: `${BROLL_ESTILO} Medium shot at counter height of a 41-year-old Mexican woman with dark hair in a messy bun, light-brown skin, wearing a white cotton T-shirt, in her home kitchen at 7 a.m. She holds a slim glass pipette with a black bulb vertically above a tall clear glass of water on the counter, concentrating, head slightly tilted. Her other hand rests on the counter. A kettle and a fruit bowl are softly blurred behind.`,
+      prompt_video: 'One continuous handheld shot, no cuts. She squeezes the black bulb and a few amber drops fall from the pipette into the glass, the water turns faintly golden; then she lifts the pipette away and looks up at the lens with a relaxed half-smile. Natural movement and blinking. Kitchen room tone, no music, no speech, no text.' },
+    { titulo: 'Se toma su vaso', descripcion: 'Mujer de 58 en el comedor junto a la ventana: toma dos sorbos del agua dorada y asiente satisfecha.', producto: false, dur: 6,
+      prompt_imagen: `${BROLL_ESTILO} Medium close-up of a 58-year-old Mexican woman who looks energetic and well cared for, with chin-length dark chestnut hair, fair-olive skin with natural fine lines, small pearl earrings and a navy blouse, seated at a dining table by a window with sheer curtains. She lifts a clear glass of faintly golden water toward her lips.`,
+      prompt_video: 'One continuous handheld shot, no cuts. She takes two natural sips from the glass, lowers it, exhales softly and gives a small satisfied nod. Natural swallowing, blinking and hand movement; the glass and the liquid behave realistically. Quiet room sound, no music, no speech, no text.' },
+    { titulo: 'Gotero directo a la boca', descripcion: 'Mujer de 44 en el baño: la pipeta bajo la lengua, aprieta la perilla, la saca y asiente. Toma difícil: pruébala primero.', producto: false, dur: 6, dificil: true,
+      prompt_imagen: `${BROLL_ESTILO} Close-up at eye level of a 44-year-old Mexican woman with long straight black hair tucked behind one ear, medium-brown skin, wearing a grey ribbed tank top, in a bright bathroom with a mirror and plants behind her. She holds a slim glass pipette with a black rubber bulb vertically, its tip just inside her slightly open mouth, under the tongue, eyes relaxed and looking at the lens. The pipette is well below her eyes.`,
+      prompt_video: 'One continuous handheld shot, no cuts. She gently squeezes the black bulb once to release a few drops under her tongue, removes the pipette, closes her mouth and gives a small natural nod. Lips, teeth and fingers stay anatomically natural; the pipette stays at mouth level, far from her eyes. Bathroom room tone, no music, no speech, no text.' },
+    { titulo: 'Del bolso al escritorio', descripcion: 'Mujer de 49 con lentes y blazer saca el frasco de su bolsa y lo pone parado junto a la laptop.', producto: true, dur: 6,
+      prompt_imagen: `${BROLL_ESTILO} Medium shot from the side at desk height of a 49-year-old Mexican woman with a short dark-brown bob and tortoiseshell glasses, warm light-brown skin, wearing a cream blazer, sitting at a small home-office desk with a laptop and a coffee mug. One hand is pulling the closed Herbasana amber dropper bottle out of her brown leather tote bag, the label turned toward the camera.`,
+      prompt_video: 'One continuous handheld shot, no cuts. She takes the closed bottle out of the bag and sets it down upright on the desk next to the laptop with a soft tap, then slides it slightly toward the lens with two fingers, label facing forward. The bottle stays upright, closed and identical. Office room tone, no music, no speech, no text.' },
+    { titulo: 'Rutina de la mañana: lo toma de la barra', descripcion: 'Barra soleada: frasco parado junto a un vaso de agua y unas hierbas; entra una mano y lo levanta a cámara.', producto: true, dur: 6,
+      prompt_imagen: `${BROLL_ESTILO} Close-up at counter height of a sunlit kitchen counter in the morning: the closed Herbasana amber dropper bottle stands upright next to a tall clear glass of water and a small sprig of fresh green herbs, the label facing the camera; soft warm sunlight casts long natural shadows. A woman's hand with a simple silver bracelet enters the frame from the right, reaching toward the bottle.`,
+      prompt_video: 'One continuous slow handheld push-in, no cuts. The hand picks the closed bottle up by its body, lifts it upright toward the lens and holds it still for a beat so the label is readable while the camera breathes slightly. The bottle never tilts, never opens and stays identical. Morning room sound with faint birds outside, no music, no text.' },
+    { titulo: 'Lo recomienda en el sillón', descripcion: 'Mujer de 62 que se ve joven, cárdigan coral, en su sala: muestra el frasco, toca la etiqueta y asiente como recomendándolo.', producto: true, dur: 6,
+      prompt_imagen: `${BROLL_ESTILO} Medium close-up of a 62-year-old Mexican woman who looks youthful for her age, with shoulder-length dyed dark-brown hair in soft waves, warm brown skin, light makeup and a coral cardigan, sitting on a beige living-room sofa in afternoon window light. She holds the closed Herbasana amber dropper bottle upright at chest height with both hands, label toward the camera, and looks at the lens with a warm, knowing smile.`,
+      prompt_video: "One continuous handheld shot filmed at arm's length, no cuts. She lifts the bottle slightly toward the lens, taps the label once with her index finger and nods twice with a warm smile, as if recommending it to a friend. Natural blinking and breathing. The bottle stays upright, closed and identical, label readable. Living-room tone, no music, no speech, no text." },
+  ],
+};
+const esBroll = p => !!(p && p.tipo === 'broll');
+function costoFoto(p) { return MODELOS_IMG[(p && p.modeloImg) || 'nano-banana-2'].usd; }
+function costoClip(e, modelo) { const m = MODELOS_VID[modelo || e.modelo || BROLL_MODELO_VID]; return m.porVideo || m.usdS * Math.max(m.min, Math.min(m.max, e.dur || 6)); }
+// Foto real del producto de la marca: la toma de otro proyecto de la misma marca.
+function refProductoMarca(marca) {
+  for (const x of S.proyectos.values()) { if (x.marca !== marca) continue; const r = refProducto(x); if (r) return { id: r.id, tipo: 'referencia', nota: r.nota, assetId: r.assetId }; }
+  return null;
+}
+function tomaBroll(t) {
+  return { id: uid(), beat_id: '', titulo: t.titulo || 'Toma', descripcion: t.descripcion || '', prompt_imagen: t.prompt_imagen || '', prompt_video: t.prompt_video || '', producto: typeof t.producto === 'boolean' ? t.producto : undefined, dificil: !!t.dificil,
+    personajes: [], refs: [], emocion: '', dur: [4, 6, 8].includes(Number(t.dur)) ? Number(t.dur) : 6, transicion: false, modelo: BROLL_MODELO_VID, frame: null, clip: null, aprobadoFrame: false, aprobadoClip: false };
+}
+async function crearTandaBroll(marca, tomas, nombre) {
+  if (!tomas.length) throw new Error('Elige al menos una toma.');
+  const prod = refProductoMarca(marca);
+  const id = uid();
+  const p = {
+    id, tipo: 'broll', nombre: nombre || ('B-roll · ' + new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })), marca, idea: 'Tomas B-roll sueltas del producto para montar con voz.', formato: 'ugc', estructura: 'libre', modo: 'completo', nHooks: 1,
+    duracion: tomas.reduce((s, t) => s + (Number(t.dur) || 6), 0), avatar: '', notas: '', conceptos: [], concepto: null, guion: { beats: [], vo: '' }, refs: prod ? [prod] : [], personajes: [], escenas: tomas.map(tomaBroll),
+    voz: { texto: '', voice: 'cjVigY5qzO86Huf0OWal', speed: 1 }, entrega: { orden: [], audio: 'quitar' }, modeloImg: 'nano-banana-2', creado: Date.now(), actualizado: Date.now(),
+  };
+  S.proyectos.set(id, p); S.actual = id; S.tab = 'tomas'; S.showBroll = false; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; S.showApr = false; render();
+  if (S.db) await S.db.doc('proyectos/' + id).set(p);
+  toast(prod ? `Tanda creada con ${tomas.length} tomas. Aún no se gastó nada: genera primero la foto de una toma difícil.` : 'Tanda creada, pero no encontré la foto real del producto de esta marca: súbela en un anuncio de la marca con la nota "frasco".', 8000);
+}
+// El agente escribe tomas nuevas a partir de lo que pidas en español.
+async function agTomasBroll(marca, pedido, n) {
+  await cargarAprendizaje(marca);
+  const ejemplo = (BANCO_BROLL.herbasana || []).slice(2, 4).map(t => ({ titulo: t.titulo, descripcion: t.descripcion, producto: t.producto, dur: t.dur, prompt_imagen: t.prompt_imagen, prompt_video: t.prompt_video }));
+  const prompt = `${REGLAS_ADS}\n\nROL: Director de fotografía de B-roll de producto. Escribe ${n} tomas B-roll sueltas, MUY realistas (como grabadas con el teléfono en una casa mexicana real), para montarlas después con una voz en off. Cada toma es UNA acción simple y fluida de 4 a 8 s, con una persona DISTINTA en cada toma (cambia edad, tono de piel, peinado, ropa y lugar; nunca repitas personaje). Sin diálogo ni texto en pantalla.\nREGLAS DE LA TOMA:\n- Edad de las protagonistas: entre 35 y 65 años, la mayoría de 40 en adelante, sin verse ancianas. Escribe la edad exacta en número. Nunca uses "señora", "doña", "abuela" ni "canas" (envejecen la imagen).\n- Producto: si la toma lo muestra ("producto": true) es el frasco real, siempre vertical; un gotero nunca se inclina ni se vierte: se desenrosca la tapa, se saca la pipeta y las gotas salen de la pipeta (al vaso o bajo la lengua), nunca cerca de los ojos. En las tomas de gotas o pipeta ("producto": false) NO menciones el frasco en el prompt: solo la pipeta suelta.\n- prompt_imagen en INGLÉS, empieza con este bloque de estilo tal cual: "${BROLL_ESTILO}" y describe el primer cuadro (encuadre, persona con edad, lugar, luz, acción congelada).\n- prompt_video en INGLÉS: "One continuous handheld shot, no cuts." + la acción paso a paso, física real, anatomía natural, el producto idéntico, "no music, no speech, no text".\n- No escribas iPhone, smartphone, selfie, front camera ni screen.\n\n${contextoMarca(marca)}\n\nEJEMPLOS DEL NIVEL QUE QUIERO: ${JSON.stringify(ejemplo)}\n\nLO QUE PIDE EDUARDO: ${pedido}\n\nResponde SOLO JSON: {"tomas":[{"titulo":"","descripcion":"en español, 1 frase","producto":true,"dur":6,"prompt_imagen":"","prompt_video":""}]}`;
+  const r = await agente('broll-agente', prompt);
+  return ((r && r.tomas) || []).slice(0, 20);
+}
+function vistaBrollNuevo() {
+  const marca = S.marcaActiva !== '*' ? S.marcaActiva : 'herbasana';
+  const banco = BANCO_BROLL[marca] || [];
+  if (!S.brollSel || S.brollSel.marca !== marca) S.brollSel = { marca, tomas: banco.map(t => Object.assign({ on: true }, t)) };
+  const sel = S.brollSel.tomas.filter(t => t.on);
+  const prod = refProductoMarca(marca);
+  const fot = MODELOS_IMG['nano-banana-2'].usd;
+  const total = sel.reduce((s, t) => s + fot + costoClip(t, BROLL_MODELO_VID), 0);
+  const pedido = el('textarea', { id: 'broll-pedido', rows: 3, placeholder: 'Ej. "5 tomas de mujeres de 40 a 55 poniéndose el gotero en la boca y echando gotas al vaso, en cocina y oficina"' });
+  const nIn = el('input', { id: 'broll-n', type: 'number', min: 1, max: 12, value: 5, style: 'width:80px' });
+  return el('div', { style: 'display:flex;flex-direction:column;gap:12px' },
+    el('div', { class: 'row' }, el('h1', { style: 'flex:1' }, 'Tomas B-roll'), el('button', { class: 'btn', onclick: () => { S.showBroll = false; render(); } }, '← Volver')),
+    el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:6px' },
+      el('p', { class: 'note' }, 'Tomas sueltas y realistas del producto (manos, gotero, vaso, distintas mujeres) para montarlas con tus guiones de voz. Cada toma es 1 foto (Nano Banana 2) y luego 1 clip. Nada se genera hasta que tú le das clic, y cada botón dice cuánto cuesta.'),
+      el('p', { class: 'note' }, `Marca: ${marcaDe(marca).nombre}. ${prod ? 'Foto real del producto: ✓ (' + (prod.nota || 'referencia') + ')' : 'No encontré la foto real del producto de esta marca: súbela en un anuncio con la nota "frasco".'}`)),
+    banco.length ? el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+      el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, `Banco de tomas · ${marcaDe(marca).nombre}`),
+        el('button', { class: 'btn sm ghost', onclick: () => { S.brollSel.tomas.forEach(t => { t.on = true; }); render(); } }, 'Todas'),
+        el('button', { class: 'btn sm ghost', onclick: () => { S.brollSel.tomas.forEach(t => { t.on = false; }); render(); } }, 'Ninguna')),
+      ...S.brollSel.tomas.map((t, i) => el('label', { class: 'checks', style: 'flex-direction:row;align-items:flex-start;gap:8px;color:var(--ink)' },
+        el('input', { type: 'checkbox', style: 'width:auto;margin-top:3px', checked: t.on, onchange: ev => { t.on = ev.target.checked; render(); } }),
+        el('span', null, el('b', null, `${i + 1}. ${t.titulo}`), t.dificil ? el('span', { class: 'pill warnp', style: 'margin-left:6px' }, 'difícil') : null, t.producto ? el('span', { class: 'pill', style: 'margin-left:6px' }, 'con frasco') : null, el('br'), el('small', { class: 'muted' }, t.descripcion))))) : null,
+    el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px' },
+      el('h3', null, 'Pedir tomas nuevas al agente'),
+      el('p', { class: 'note' }, 'Escribe en español qué tomas quieres. El agente escribe los prompts con las reglas de la marca y las agrega abajo del banco (no gasta KIE).'),
+      pedido, el('div', { class: 'row' }, el('label', null, 'Cuántas', nIn),
+        btn('Escribir tomas', 'broll-agente', async () => { const t = pedido.value.trim(); if (!t) throw new Error('Escribe qué tomas quieres.'); const nuevas = await agTomasBroll(marca, t, Math.max(1, Math.min(12, Number(nIn.value) || 5))); S.brollSel.tomas = S.brollSel.tomas.concat(nuevas.map(x => Object.assign({ on: true }, x))); toast(`El agente escribió ${nuevas.length} tomas.`); render(); }, 'btn agent'))),
+    el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:6px;border:2px solid var(--acc, #7c83ff)' },
+      el('b', null, `${sel.length} tomas elegidas · si las haces todas ≈ ${fmtUSD(total)}`),
+      el('p', { class: 'note' }, `Fotos ${fmtUSD(sel.length * fot)} (${fmtUSD(fot)} c/u) + clips ${fmtUSD(total - sel.length * fot)} (${MODELOS_VID[BROLL_MODELO_VID].nombre}, ${fmtUSD(costoClip({ dur: 6 }, BROLL_MODELO_VID))} c/u). Crear la tanda no gasta nada.`),
+      btn(`Crear tanda con ${sel.length} tomas`, 'broll-crear', () => crearTandaBroll(marca, sel), 'btn pri', { disabled: !sel.length })));
+}
+function vistaBroll(p) {
+  const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  const fot = costoFoto(p);
+  const sinFoto = p.escenas.filter(e => !e.frame || e.frame.estado === 'error');
+  const dificiles = sinFoto.filter(e => e.dificil);
+  const paraAnimar = p.escenas.filter(e => e.frame && e.frame.assetId && e.aprobadoFrame && (!e.clip || e.clip.estado === 'error' || clipViejo(e)));
+  const clipsListos = p.escenas.filter(e => e.clip && e.clip.assetId && !clipViejo(e));
+  const gastado = p.escenas.reduce((s, e) => s + (e.frame && e.frame.usd || 0) + (e.clip && e.clip.usd || 0), 0);
+  const svid = el('select', { id: 'broll-mv', onchange: ev => mutar(p.id, x => { x.escenas.forEach(e => { e.modelo = ev.target.value; }); }) }, Object.entries(MODELOS_VID).map(([k, v]) => el('option', { value: k }, `${v.nombre} · ${v.porVideo ? fmtUSD(v.porVideo) + ' por clip' : '≈' + fmtUSD(v.usdS) + '/s'}`)));
+  svid.value = (p.escenas[0] && p.escenas[0].modelo) || BROLL_MODELO_VID;
+  out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px;border:2px solid var(--acc, #7c83ff)' },
+    el('b', null, 'Cómo pedir tus tomas'),
+    el('ol', { class: 'note', style: 'margin:0;padding-left:18px' },
+      el('li', null, 'Genera primero la foto de las tomas difíciles (gotero, pipeta). Si se ven bien, genera las demás.'),
+      el('li', null, 'Revisa cada foto: si algo está mal, "Corregir con el director". Si está bien, márcala "Aprobada".'),
+      el('li', null, 'Anima solo las aprobadas. Cuando estén, descárgalas y móntalas con tu voz.')),
+    el('p', { class: 'note' }, `Fotos: ${MODELOS_IMG[p.modeloImg || 'nano-banana-2'].nombre} a ${fmtUSD(fot)} c/u. El revisor revisa cada foto pero no regenera solo: tú decides. Gastado en esta tanda: ${fmtUSD(gastado)}.`),
+    el('div', { class: 'grid2' }, el('label', null, 'Modelo de los clips', svid)),
+    el('div', { class: 'row' },
+      dificiles.length ? btn(`1 · Probar las ${dificiles.length} difíciles (≈ ${fmtUSD(dificiles.length * fot)})`, 'broll-dif', async () => { for (const e of dificiles) await generarFrame(p.id, e.id); }, 'btn pri') : null,
+      sinFoto.length ? btn(`${dificiles.length ? '2 · ' : ''}Generar ${sinFoto.length} fotos (≈ ${fmtUSD(sinFoto.length * fot)})`, 'broll-fotos', async () => { for (const e of sinFoto) await generarFrame(p.id, e.id); }, dificiles.length ? 'btn' : 'btn pri') : null,
+      paraAnimar.length ? btn(`Animar ${paraAnimar.length} aprobadas (≈ ${fmtUSD(paraAnimar.reduce((s, e) => s + costoClip(e), 0))})`, 'broll-clips', async () => { for (const e of paraAnimar) await generarClip(p.id, e.id); }, 'btn pri') : null,
+      clipsListos.length ? btn(`Descargar ${clipsListos.length} clips`, 'broll-desc', async () => { for (const e of clipsListos) { await guardarArchivo(`${p.nombre} - ${String(p.escenas.indexOf(e) + 1).padStart(2, '0')} ${e.titulo}.mp4`, e.clip.assetId); await new Promise(r => setTimeout(r, 400)); } }, 'btn') : null)));
+  out.append(el('div', { class: 'board' }, p.escenas.map((e, i) => {
+    const viejo = clipViejo(e);
+    const conClip = e.clip && e.clip.assetId && !viejo;
+    const sd = el('select', { id: 'bd-' + e.id, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).dur = Number(ev.target.value); }) }, [4, 6, 8].map(n => el('option', { value: n }, n + ' s')));
+    sd.value = String([4, 6, 8].includes(e.dur) ? e.dur : 6);
+    return el('div', { class: 'card frame', style: 'padding:10px' },
+      el('div', { class: 'shot' }, el('span', { class: 'tagl' }, `${String(i + 1).padStart(2, '0')}${e.dificil ? ' · difícil' : ''}`), ...(conClip ? media(e.clip, 'video') : media(e.frame, 'img', e.titulo || 'Toma')), conClip ? estadoTag(e.clip) : (e.clip && e.clip.estado === 'generando' ? estadoTag(e.clip) : tagCuadro(p, e))),
+      falla(e.clip),
+      el('b', null, e.titulo || ''), el('p', { class: 'note', style: 'font-size:12px' }, e.descripcion || ''),
+      e.frame && e.frame.qa && e.frame.qa.estado === 'falla' ? el('div', { class: 'note', style: 'font-size:12px;border-left:3px solid #b45309;padding-left:8px' }, el('b', null, 'El revisor vio: '), (e.frame.qa.problemas || []).join('; ')) : null,
+      el('details', null, el('summary', null, 'Prompts'),
+        el('label', null, 'Foto (inglés)', el('textarea', { class: 'code', id: 'bi-' + e.id, rows: 6, value: e.prompt_imagen || '', onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).prompt_imagen = ev.target.value; }) })),
+        el('label', null, 'Movimiento (inglés)', el('textarea', { class: 'code', id: 'bv-' + e.id, rows: 5, value: e.prompt_video || '', onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).prompt_video = ev.target.value; }) })),
+        el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink);gap:6px' }, el('input', { type: 'checkbox', style: 'width:auto', checked: e.producto !== false, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).producto = ev.target.checked; }) }), 'Usar la foto real del frasco (quítalo en tomas de solo pipeta)')),
+      el('div', { class: 'row' },
+        btn(e.frame ? `Rehacer foto (${fmtUSD(fot)})` : `Generar foto (${fmtUSD(fot)})`, 'frame-' + e.id, () => generarFrame(p.id, e.id), e.frame ? 'btn sm' : 'btn sm pri'),
+        e.frame && e.frame.assetId ? el('button', { class: 'btn sm agent', onclick: () => { S.corrigiendo = e.id; render(); setTimeout(() => { const n = document.getElementById('panel-corr'); if (n) n.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); } }, 'Corregir con el director') : null,
+        e.frame && e.frame.assetId ? el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink)' }, el('input', { type: 'checkbox', style: 'width:auto', checked: e.aprobadoFrame, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).aprobadoFrame = ev.target.checked; }) }), 'Aprobada') : null),
+      e.frame && e.frame.assetId ? el('div', { class: 'row' }, el('label', null, 'Duración', sd),
+        btn(viejo ? `Reanimar (${fmtUSD(costoClip(e))})` : e.clip ? `Reanimar (${fmtUSD(costoClip(e))})` : `Animar (${fmtUSD(costoClip(e))})`, 'clip-' + e.id, () => generarClip(p.id, e.id), 'btn sm pri', { disabled: !e.aprobadoFrame || undefined, title: e.aprobadoFrame ? '' : 'Aprueba la foto primero' }),
+        conClip ? el('button', { class: 'btn sm ghost', onclick: () => guardarArchivo(`${p.nombre} - ${String(i + 1).padStart(2, '0')} ${e.titulo}.mp4`, e.clip.assetId) }, 'Descargar') : null) : null);
+  })));
+  if (S.corrigiendo && p.escenas.some(x => x.id === S.corrigiendo)) out.append(panelCorreccion(p));
+  return out;
 }
 
 // ================= Cerebro de marca =================
@@ -1073,7 +1229,7 @@ async function generarHoja(pid, perId, opts = {}) {
 }
 async function generarFrame(pid, escId, opts = {}) {
   const p = proyecto(); const e = p.escenas.find(x => x.id === escId); if (!e) return;
-  const m = S.ajustes.modeloImg;
+  const m = (p.modeloImg && MODELOS_IMG[p.modeloImg]) ? p.modeloImg : S.ajustes.modeloImg;
   const urls = [];
   const editar = !!(opts.editar && e.frame && e.frame.assetId);
   if (editar) urls.push(await urlParaKie(e.frame));
@@ -1154,6 +1310,7 @@ function inputVideo(modelo, e, first, last) {
   const mv = MODELOS_VID[modelo];
   let d = Math.max(mv.min, Math.min(last ? mv.maxFL : mv.max, e.dur || 5));
   const prompt = e.prompt_video || e.descripcion || 'Subtle natural movement.';
+  if (modelo === 'veo-3-1') { d = d <= 4 ? 4 : d <= 6 ? 6 : 8; return { i: { prompt, model: 'veo3_lite', image_urls: last ? [first, last] : [first], generation_type: 'FIRST_AND_LAST_FRAMES_2_VIDEO', aspect_ratio: '9:16', resolution: '1080p', duration: d }, d }; }
   if (modelo === 'google/gemini-omni-flash-1-2') { const i = { prompt, duration: d, aspect_ratio: '9:16', resolution: S.ajustes.resVid, first_frame_url: first }; if (last) i.last_frame_url = last; return { i, d }; }
   if (modelo === 'bytedance/seedance-2') { const i = { prompt, first_frame_url: first, resolution: S.ajustes.resVid, aspect_ratio: '9:16', duration: d, generate_audio: !!S.ajustes.audioClips, return_last_frame: true }; if (last) i.last_frame_url = last; return { i, d }; }
   const i = { prompt, image_urls: last ? [first, last] : [first], sound: !!S.ajustes.audioClips, duration: String(d), aspect_ratio: '9:16', mode: 'std' }; return { i, d };
@@ -1174,7 +1331,7 @@ async function generarClip(pid, escId) {
   if (e.transicion && sig && sig.frame && sig.frame.assetId) last = await urlParaKie(sig.frame);
   const { i, d } = inputVideo(modelo, e, first, last);
   const t = await kie('crear_tarea', { model: modelo, input: i });
-  await mutar(pid, x => { const q = x.escenas.find(y => y.id === escId); q.clip = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo, usd: MODELOS_VID[modelo].usdS * d, dur: d, frameId: e.frame.assetId }; q.aprobadoClip = false; const fr = x.escenas[idx].frame; if (fr && fr.kieUrl !== first) { fr.kieUrl = first; fr.kieAt = Date.now(); fr.subido = !!(S.kieCache && S.kieCache[fr.assetId] && S.kieCache[fr.assetId].url === first); } });
+  await mutar(pid, x => { const q = x.escenas.find(y => y.id === escId); q.clip = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo, usd: MODELOS_VID[modelo].porVideo || MODELOS_VID[modelo].usdS * d, dur: d, frameId: e.frame.assetId }; q.aprobadoClip = false; const fr = x.escenas[idx].frame; if (fr && fr.kieUrl !== first) { fr.kieUrl = first; fr.kieAt = Date.now(); fr.subido = !!(S.kieCache && S.kieCache[fr.assetId] && S.kieCache[fr.assetId].url === first); } });
 }
 async function generarVoz(pid) {
   const p = proyecto(); const v = p.voz;
@@ -1203,7 +1360,7 @@ async function qaImagen(pid, ruta, assetId, opts = {}) {
   const intentos = (item.qaIntentos || 0);
   if (r.aprendida && r.aprendida.regla) { toast('El revisor aprendió una regla: ' + r.aprendida.regla, 8000); trasRegla(p.marca, r.aprendida.pendientes); }
   await mutar(pid, x => setObj(x, ruta, o => { if (o.assetId === assetId) o.qa = { estado: r.ok ? 'ok' : 'falla', problemas: r.problemas || [], notas: r.notas || [], intento: intentos }; }));
-  if (r.ok) { await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (!q) return; q.qaIntentos = 0; if (!esHoja) { q.aprobadoFrame = true; q.aprobadoAuto = true; } }); return; }
+  if (r.ok) { await mutar(pid, x => { const q = (x[ruta[0]] || []).find(y => y.id === ruta[1]); if (!q) return; q.qaIntentos = 0; if (!esHoja && !esBroll(x)) { q.aprobadoFrame = true; q.aprobadoAuto = true; } }); return; }
   if (p.produccion && p.produccion.activo && !esHoja && !opts.manual) return; // la corrige el piloto en el servidor, dentro del tope
   if (intentos >= 1 || opts.soloRevisar) { toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Revísalo o corrígelo con el director.`, 9000); return; }
   toast(`${item.titulo || item.nombre}: ${r.problemas.join('; ')}. Lo regenero corregido…`, 7000);
@@ -1294,7 +1451,7 @@ async function revisarTareas() {
         await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'descargando'; }));
         const assetId = await traerAAsset(st.resultUrls[0], t.tipo);
         await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'listo'; o.assetId = assetId; o.kieUrl = st.resultUrls[0]; o.kieAt = Date.now(); o.subido = false; o.lastFrame = st.lastFrameUrl || null; o.creditos = st.creditsConsumed; o.qa = /^image/.test(t.tipo) ? { estado: 'revisando' } : null; }));
-        if (/^image/.test(t.tipo) && (t.path[0] === 'escenas' || t.path[0] === 'personajes')) qaImagen(p.id, t.path, assetId).catch(() => {});
+        if (/^image/.test(t.tipo) && (t.path[0] === 'escenas' || t.path[0] === 'personajes')) qaImagen(p.id, t.path, assetId, esBroll(p) ? { soloRevisar: true } : {}).catch(() => {});
         refrescarCreditos();
       } else if (st.state === 'fail') {
         await mutar(p.id, x => setObj(x, t.path, o => { o.estado = 'error'; o.error = st.failMsg || 'KIE no pudo generarlo'; }));
@@ -1358,9 +1515,9 @@ function renderLista() {
   const item = (p) => {
     const nClips = p.escenas.filter(e => e.clip && e.clip.estado === 'listo').length;
     const st = estadoProyecto(p);
-    return el('button', { class: 'proj' + (p.id === S.actual ? ' on' : ''), onclick: () => { S.actual = p.id; S.revision = null; S.borrar = null; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; S.showApr = false; render(); window.scrollTo({ top: 0 }); } },
+    return el('button', { class: 'proj' + (p.id === S.actual ? ' on' : ''), onclick: () => { S.actual = p.id; S.revision = null; S.borrar = null; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; S.showApr = false; S.showBroll = false; render(); window.scrollTo({ top: 0 }); } },
       el('b', null, p.nombre || 'Sin nombre'),
-      el('small', null, st.txt ? el('span', { class: 'est ' + st.k }, st.txt) : null, `${p.escenas.length} escenas · ${nClips} clips`));
+      el('small', null, st.txt ? el('span', { class: 'est ' + st.k }, st.txt) : null, esBroll(p) ? `B-roll · ${p.escenas.length} tomas · ${nClips} clips` : `${p.escenas.length} escenas · ${nClips} clips`));
   };
   const activos = arr.filter(p => !p.archivado).map(p => ({ p, st: estadoProyecto(p) }));
   const grupos = [[0, 'En proceso'], [1, 'Por aprobar'], [2, 'Aprobados'], [3, 'Sin empezar']];
@@ -1409,6 +1566,7 @@ function renderMain() {
   if (S.showApr) { m.append(vistaAprendizaje()); return; }
   if (S.showImportar) { m.append(vistaImportar()); return; }
   if (S.showCerebro) { m.append(vistaCerebro(S.showCerebro)); return; }
+  if (S.showBroll) { m.append(...avisos(), vistaBrollNuevo()); return; }
   m.append(...avisos());
   const p = proyecto();
   if (!p) {
@@ -1420,9 +1578,10 @@ function renderMain() {
   m.append(el('div', { class: 'row' },
     el('div', { style: 'flex:1;min-width:220px' }, el('input', { class: 'titulo-in', id: 'titulo-' + p.id, 'aria-label': 'Nombre del anuncio', value: p.nombre || '', placeholder: 'Sin nombre', onchange: ev => mutar(p.id, x => { x.nombre = ev.target.value.trim() || 'Sin nombre'; }) })),
     p.archivado ? el('span', { class: 'pill' }, 'Archivado') : null,
-    el('span', { class: 'pill' }, marcaDe(p.marca).nombre), el('span', { class: 'pill' }, `${p.duracion} s`)));
+    el('span', { class: 'pill' }, marcaDe(p.marca).nombre), esBroll(p) ? el('span', { class: 'pill' }, `B-roll · ${p.escenas.length} tomas`) : el('span', { class: 'pill' }, `${p.duracion} s`)));
   m.append(accionesProyecto(p));
   if (S.resultadoForm === p.id) m.append(cardResultado(p));
+  if (esBroll(p)) { m.append(vistaBroll(p)); return; }
   m.append(el('div', { class: 'tabs', role: 'tablist' }, TABS.map(([k, l], i) => el('button', { class: 'tab' + (S.tab === k ? ' on' : ''), role: 'tab', 'aria-selected': S.tab === k ? 'true' : 'false', onclick: () => { S.tab = k; S.revision = null; render(); } }, el('span', { class: 'dot' + (etapaHecha(p, k) ? ' done' : '') }), el('span', { class: 'n' }, i + 1), l))));
   const v = { idea: vistaIdea, guion: vistaGuion, story: vistaStory, anim: vistaAnim, voz: vistaVoz, entrega: vistaEntrega }[S.tab];
   if (S.revision) m.append(vistaRevision());
@@ -1665,13 +1824,13 @@ function refsChecks(p, sel, onSet) {
 }
 
 // ---- 4 Animación ----
-function costoClips(p, lista) { return lista.reduce((s, e) => { const m = MODELOS_VID[e.modelo || S.ajustes.modeloVid]; return s + m.usdS * Math.max(m.min, Math.min(m.max, e.dur || 5)); }, 0); }
+function costoClips(p, lista) { return lista.reduce((s, e) => { const m = MODELOS_VID[e.modelo || S.ajustes.modeloVid]; if (m.porVideo) return s + m.porVideo; return s + m.usdS * Math.max(m.min, Math.min(m.max, e.dur || 5)); }, 0); }
 function vistaAnim(p) {
   const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
   if (!p.escenas.length) { out.append(el('div', { class: 'card empty' }, el('p', null, 'Arma el storyboard primero.'))); return out; }
   const listos = p.escenas.filter(e => e.frame && e.frame.assetId);
   const pend = listos.filter(e => !e.clip || e.clip.estado === 'error' || clipViejo(e));
-  const sv = el('select', { id: 'modeloVid', onchange: ev => { S.ajustes.modeloVid = ev.target.value; saveAjustes(); render(); } }, Object.entries(MODELOS_VID).map(([k, v]) => el('option', { value: k }, `${v.nombre} · ≈${fmtUSD(v.usdS)}/s`)));
+  const sv = el('select', { id: 'modeloVid', onchange: ev => { S.ajustes.modeloVid = ev.target.value; saveAjustes(); render(); } }, Object.entries(MODELOS_VID).map(([k, v]) => el('option', { value: k }, `${v.nombre} · ${v.porVideo ? fmtUSD(v.porVideo) + ' por clip' : '≈' + fmtUSD(v.usdS) + '/s'}`)));
   sv.value = S.ajustes.modeloVid;
   out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
     el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Animación'), btn(p.escenas.some(e => e.prompt_video) ? 'Reescribir prompts de video' : 'Agente animador: escribir prompts', 'animador', () => agAnimador(p), 'btn agent')),
@@ -2062,6 +2221,7 @@ function vistaEspacio() {
 
 // ================= Arranque =================
 $('#btnNuevo').addEventListener('click', crearProyecto);
+$('#btnBroll').addEventListener('click', () => { S.showBroll = true; S.showCerebro = null; S.showImportar = false; S.showAjustes = false; S.showApr = false; render(); window.scrollTo({ top: 0 }); });
 $('#btnAjustes').addEventListener('click', () => { S.showAjustes = !S.showAjustes; render(); });
 $('#campana').addEventListener('click', (ev) => { ev.stopPropagation(); const b = $('#bandeja'); b.classList.toggle('open'); AVISOS.forEach(a => { a.visto = true; }); pintarBandeja(); });
 document.addEventListener('click', (ev) => { const b = document.getElementById('bandeja'); if (b && b.classList.contains('open') && !b.contains(ev.target)) b.classList.remove('open'); });

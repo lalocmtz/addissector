@@ -95,9 +95,11 @@ export async function herramienta(sb: SupabaseClient, userId: string, tool: stri
     case 'estado_tarea': {
       const key = await kieKey(sb, userId, input.kie_key);
       const d = await kieFetch<{ state?: string; resultJson?: string; failMsg?: string; progress?: number; creditsConsumed?: number; costTime?: number }>(key, `/jobs/recordInfo?taskId=${encodeURIComponent(String(input.taskId))}`);
-      let res: { resultUrls?: string[]; lastFrameUrl?: string; lastFrame?: string } = {};
+      let res: { resultUrls?: string[]; result_urls?: string[]; lastFrameUrl?: string; lastFrame?: string; data?: { result_urls?: string[]; origin_urls?: string[]; resultUrls?: string[] } } = {};
       try { res = JSON.parse(d.resultJson || '{}'); } catch { res = {}; }
-      return { state: d.state, resultUrls: res.resultUrls ?? [], lastFrameUrl: res.lastFrameUrl ?? res.lastFrame ?? null, failMsg: d.failMsg ?? null, progress: d.progress ?? null, creditsConsumed: d.creditsConsumed ?? null };
+      // Veo 3.1 en 1080p/4k deja la URL en data.result_urls (la de 720p en data.origin_urls).
+      const urls = [res.resultUrls, res.result_urls, res.data?.result_urls, res.data?.resultUrls, res.data?.origin_urls].find((u) => Array.isArray(u) && u.length) ?? [];
+      return { state: d.state, resultUrls: urls, lastFrameUrl: res.lastFrameUrl ?? res.lastFrame ?? null, failMsg: d.failMsg ?? null, progress: d.progress ?? null, creditsConsumed: d.creditsConsumed ?? null };
     }
     case 'subir_imagen': {
       // KIE puede leer URLs públicas: la imagen va al bucket y se le pasa la URL.
