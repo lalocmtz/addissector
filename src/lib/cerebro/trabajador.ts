@@ -75,10 +75,12 @@ export async function trabajarMarca(sb: SupabaseClient, userId: string, brandId:
   await paso('Lectura', async () => {
     const { count } = await sb.from('creatives').select('id', { count: 'exact', head: true }).eq('brand_id', brandId).in('ingesta_veredicto', ['ganador', 'perdedor']).gte('ingested_at', hoyUtc());
     const ids = (await pendientesDeLeer(sb, userId, brandId)).slice(0, Math.max(0, LIMITES.lecturasPorDia - (count ?? 0)));
-    let i = 0;
+    let i = 0, seguidos = 0;
     for (; i < ids.length && queda() > 45_000; i++) {
       const s = await ingestCreative({ sb, userId, creativeId: ids[i], brandId });
-      if (s.error) { r.avisos.push(`Lectura: ${s.error}`); break; }
+      // Uno que falla no detiene a los demás; tres seguidos ya es otro problema.
+      if (s.error) { seguidos++; if (seguidos >= 3) { r.avisos.push(`Lectura: ${s.error}`); break; } continue; }
+      seguidos = 0;
       r.leidos++;
     }
     if (i >= ids.length) return;

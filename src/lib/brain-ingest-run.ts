@@ -94,7 +94,7 @@ REGLAS DURAS:
 - CODE del ángulo: MAYÚSCULAS, UNA sola palabra, sin acentos ni espacios, máximo 12 caracteres. Si es "merge", conserva el code existente tal cual.
 - PERSONAS: un avatar es alguien que COMPRA el producto y es adulto. Si el anuncio busca creadores, empleados o prospectos, o si quien sale es menor de edad, devuelve "skip". Si ya hay una persona que es la misma gente (aunque esté escrita distinto), devuelve "merge" con su id. Sólo "create" si es un avatar realmente nuevo.
 - HOOKS: crea uno sólo si es distinto en ESTRUCTURA de los que ya hay, no sólo en palabras. Mismo mecanismo con otras palabras = "skip".
-- APRENDIZAJES: crea uno sólo si es específico y accionable. PROHIBIDO "buen hook", "buena edición", "buen ritmo" y cualquier obviedad. Cada aprendizaje debe decir QUÉ mecanismo funcionó con QUÉ persona. Si ya existe uno que dice lo mismo, "skip".
+- APRENDIZAJES: crea uno sólo si es específico y accionable. PROHIBIDO "buen hook", "buena edición", "buen ritmo" y cualquier obviedad. Cada aprendizaje debe decir QUÉ mecanismo funcionó con QUÉ persona. Si ya existe uno que dice lo mismo, "skip". Máximo 40 palabras, como se lo dirías al editor: sin ids, sin códigos de ángulo, sin "solution_aware" ni términos en inglés.
 - Todo en español de México, directo, sin jerga de marketing gringo, sin adjetivos de relleno.
 - No inventes datos que no estén en los candidatos.
 - Ante la duda, "skip". Es mejor un banco chico y limpio que uno grande y repetido.
@@ -476,7 +476,7 @@ const EVITAR = `Analizas un anuncio que gastó dinero real y devolvió menos que
 - "en_su_lugar": qué hacer en vez de eso, tomado de los ganadores que te doy.
 - Un solo anuncio no prueba una ley: escribe "en este anuncio…", no "nunca funciona…".
 - Si nada en el creativo explica la pérdida, devuelve la lista vacía: puede ser el público, la oferta o la página.
-- Español de México, directo. No inventes datos.`;
+- Español de México, directo, como se lo dirías al editor: sin códigos internos, sin ids, sin nombres de ángulos ni términos en inglés. No inventes datos.`;
 
 async function aprenderQueEvitar(sb: SupabaseClient, opts: IngestOptions, a: { brandId: string; adName: string; metaAdId: string | null; analysis: Record<string, unknown>; transcript: string; metrics: IngestMetrics }): Promise<IngestSummary> {
   const evidence = buildEvidence(a.adName, a.metrics);

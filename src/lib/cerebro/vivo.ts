@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LecturaVoz } from './voz';
 import { fichaCruda } from './ficha';
+import { leccionesDe } from './lecciones';
 
 const corto = (x: unknown, n: number) => { const s = String(x ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
 
@@ -16,19 +17,17 @@ export interface Vivo { funciona: string[]; evitar: string[]; voz: { alcance: st
 export async function cerebroVivo(sb: SupabaseClient, userId: string, brandId: string): Promise<Vivo> {
   const own = { brand_id: brandId, user_id: userId };
   const [fun, evi, voz, refs] = await Promise.all([
-    sb.from('learnings').select('text,evidence,status,signo').match(own).eq('active', true).eq('signo', 'funciona').neq('status', 'rejected').order('created_at', { ascending: false }).limit(60),
-    sb.from('learnings').select('text,evidence,status,signo').match(own).eq('active', true).eq('signo', 'evitar').neq('status', 'rejected').order('created_at', { ascending: false }).limit(20),
+    leccionesDe(sb, userId, brandId, 'funciona', 25).catch(() => []),
+    leccionesDe(sb, userId, brandId, 'evitar', 15).catch(() => []),
     sb.from('voz_lectura').select('alcance,n_textos,data,created_at').match(own).order('created_at', { ascending: false }).limit(12),
     sb.from('creatives').select('name,nota,analysis,transcript').match(own).eq('source', 'referencia').order('created_at', { ascending: false }).limit(20),
   ]);
   const linea = (l: { text: string; evidence: string | null }) => `${corto(l.text, 320)}${l.evidence ? ` (${corto(l.evidence, 140)})` : ''}`;
-  // Lo confirmado por una persona va primero.
-  const orden = (xs: { status: string | null }[] | null) => [...(xs ?? [])].sort((a, b) => Number(b.status === 'confirmed') - Number(a.status === 'confirmed'));
   const vistos = new Set<string>();
   const lecturas = (voz.data ?? []).filter((v) => !vistos.has(v.alcance as string) && vistos.add(v.alcance as string)).slice(0, 3);
   return {
-    funciona: (orden(fun.data) as never as { text: string; evidence: string | null }[]).slice(0, 25).map(linea),
-    evitar: (orden(evi.data) as never as { text: string; evidence: string | null }[]).slice(0, 15).map(linea),
+    funciona: fun.map(linea),
+    evitar: evi.map(linea),
     voz: lecturas.map((v) => ({ alcance: v.alcance as string, fecha: String(v.created_at).slice(0, 10), n: v.n_textos as number, lectura: v.data as LecturaVoz })),
     // Las que salieron en "evitar" se guardan para consulta, pero no guían guiones.
     referencias: (refs.data ?? []).filter((r) => ((r.analysis ?? {}) as { aprender?: { veredicto?: string } }).aprender?.veredicto !== 'evitar').slice(0, 8).map((r) => {
