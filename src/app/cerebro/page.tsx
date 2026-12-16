@@ -15,13 +15,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Loader2, Send, Trash2, Plus, X, Brain, Lightbulb, ChevronDown, ChevronRight, Save,
   FileText, Upload, Users, Compass, Zap, CheckCircle2, Globe, Search, Sparkles, PenLine,
-  Copy, ArrowLeftRight, AlertTriangle, Film, TrendingUp, LayoutDashboard, Radio, Clapperboard,
+  Copy, ArrowLeftRight, AlertTriangle, Film, TrendingUp, LayoutDashboard, Radio, Clapperboard, MapPinned,
 } from 'lucide-react';
 import AppHeader from '@/components/AppHeader';
 import BrainSync from '@/components/BrainSync';
 import CerebroQueFunciona from '@/components/CerebroQueFunciona';
 import CerebroResumen from '@/components/CerebroResumen';
 import CerebroOrganico from '@/components/CerebroOrganico';
+import CerebroMapa from '@/components/CerebroMapa';
 import CerebroReferencias from '@/components/CerebroReferencias';
 import Sheet, { type SheetCol } from '@/components/Sheet';
 import { createBrowserClient } from '@/lib/supabase-browser';
@@ -88,6 +89,7 @@ const TABS = [
   { id: 'organico', label: 'Orgánico', icon: Radio },
   { id: 'referencias', label: 'Referencias', icon: Clapperboard },
   { id: 'funciona', label: 'Qué funciona', icon: TrendingUp },
+  { id: 'mapa', label: 'Mapa', icon: MapPinned },
   { id: 'avatares', label: 'Avatares', icon: Users },
   { id: 'conceptos', label: 'Conceptos', icon: Compass },
   { id: 'hooks', label: 'Hooks', icon: Zap },
@@ -437,9 +439,10 @@ function CerebroInner() {
 
       <section className="flex-1 px-4 sm:px-6 py-5">
         <div className="max-w-[1400px] mx-auto">
-          {tab !== 'resumen' && tab !== 'organico' && tab !== 'referencias' && <BrainSync key={activeBrandId} brandId={activeBrandId} />}
+          {tab !== 'resumen' && tab !== 'organico' && tab !== 'mapa' && tab !== 'referencias' && <BrainSync key={activeBrandId} brandId={activeBrandId} />}
           {tab === 'resumen' && <CerebroResumen key={activeBrandId} brandId={activeBrandId} onTab={(t) => goTab(t as TabId)} />}
           {tab === 'organico' && <CerebroOrganico key={activeBrandId} brandId={activeBrandId} />}
+          {tab === 'mapa' && <CerebroMapa key={activeBrandId} brandId={activeBrandId} />}
           {tab === 'referencias' && <CerebroReferencias key={activeBrandId} brandId={activeBrandId} />}
           {tab === 'chat' && <ChatTab brandId={activeBrandId} brandName={activeBrand?.name ?? ''} />}
           {tab === 'funciona' && <CerebroQueFunciona key={activeBrandId} brandId={activeBrandId} />}
@@ -1386,6 +1389,8 @@ interface HookItem {
   kind: HookKind; ads: HookAd[]; spend: number;
   /** Ponderadas por gasto: un anuncio de 5 pesos no puede mandar el promedio. */
   hold_rate: number | null; hook_rate: number | null;
+  /** La frase real del anuncio: lo que se dijo y lo que se leyó. */
+  dicho?: string | null; leido?: string | null;
 }
 
 const HOOK_KIND: Record<HookKind, { label: string; cls: string }> = {
@@ -1402,13 +1407,16 @@ function useHookBank(brandId: string | null) {
   const [eco, setEco] = useState<Economics>(() => resolveEconomics(null));
   const [currency, setCurrency] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     await Promise.resolve();
     if (!brandId) { setItems([]); setLoading(false); return; }
     try {
       const r = await fetch(`${url}?brand=${brandId}`);
-      const d = (await r.json().catch(() => ({}))) as { items?: unknown; economics?: unknown; currency?: unknown };
+      const d = (await r.json().catch(() => ({}))) as { items?: unknown; economics?: unknown; currency?: unknown; error?: string };
+      // Un fallo no puede verse igual que un banco vacío.
+      setError(r.ok ? null : d.error ?? `El servidor respondió ${r.status}`);
       setItems(Array.isArray(d.items) ? (d.items as HookItem[]) : []);
       setEco(resolveEconomics(d.economics));
       setCurrency(typeof d.currency === 'string' ? d.currency : null);
@@ -1451,7 +1459,7 @@ function useHookBank(brandId: string | null) {
     await fetch(`${url}?id=${id}`, { method: 'DELETE' });
   };
 
-  return { items, eco, currency, loading, create, patch, remove };
+  return { items, eco, currency, loading, error, create, patch, remove };
 }
 
 /** Botón segmentado chico (Todos / Voz / Headline…). */
@@ -1536,10 +1544,13 @@ function HookCard({ h, eco, currency, onPatch, onRemove }: {
   const [copied, setCopied] = useState(false);
   const kind = HOOK_KIND[h.kind];
   const why = (h.body ?? '').replace(HOOK_BODY_PREFIX, '').trim();
+  const norma = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const literal = (h.source === 'manual' ? '' : (h.kind === 'voz' ? h.dicho || h.leido : h.leido || h.dicho)) ?? '';
+  const segundo = (h.kind === 'voz' ? h.leido : h.dicho) ?? '';
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(h.title ?? '');
+      await navigator.clipboard.writeText(literal || (h.title ?? ''));
       setCopied(true);
       setTimeout(() => setCopied(false), 1200);
     } catch { /* sin portapapeles: nada que hacer */ }
@@ -1570,9 +1581,11 @@ function HookCard({ h, eco, currency, onPatch, onRemove }: {
         />
       ) : (
         <p className="text-base leading-snug text-ink break-words font-[family-name:var(--font-serif)]">
-          “{h.title?.trim() || 'Sin texto'}”
+          “{literal || h.title?.trim() || 'Sin texto'}”
         </p>
       )}
+      {!editing && literal && norma(literal) !== norma(h.title ?? '') && <p className="text-xs text-ink-2 break-words"><span className="text-ink-4">Mecánica: </span>{h.title}</p>}
+      {!editing && segundo && norma(segundo) !== norma(literal) && <p className="text-xs text-ink-3 break-words"><span className="text-ink-4">{h.kind === 'voz' ? 'En pantalla: ' : 'Se dice: '}</span>{segundo}</p>}
 
       {why && (
         <p className="text-[11px] text-ink-3 leading-snug break-words">
@@ -1615,7 +1628,7 @@ function HookCard({ h, eco, currency, onPatch, onRemove }: {
 }
 
 function HooksTab({ brandId }: { brandId: string | null }) {
-  const { items: hooks, eco, currency, loading, create, patch, remove } = useHookBank(brandId);
+  const { items: hooks, eco, currency, loading, error, create, patch, remove } = useHookBank(brandId);
 
   const [kindFilter, setKindFilter] = useState<'todos' | HookKind>('todos');
   const [originFilter, setOriginFilter] = useState<'todos' | 'ia' | 'manual'>('todos');
@@ -1712,7 +1725,8 @@ function HooksTab({ brandId }: { brandId: string | null }) {
         </div>
       </div>
 
-      {loading ? <Loading /> : hooks.length === 0 ? (
+      {error && <p role="alert" className="mb-4 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">No pude cargar los hooks: {error}</p>}
+      {loading ? <Loading /> : error ? null : hooks.length === 0 ? (
         <Empty>
           Aquí aparecen los hooks tal cual salieron de los anuncios analizados: la frase que se dijo
           y el texto que se leyó. Corre el análisis de tus videos o escribe uno a mano arriba.

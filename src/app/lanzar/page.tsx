@@ -83,6 +83,7 @@ export default function LanzarPage() {
         setNec(j);
         // ?iterar=<ad_id> llega desde Hoy: abre la puerta Iterar con ese anuncio.
         const q = new URLSearchParams(window.location.search).get('iterar');
+        if (new URLSearchParams(window.location.search).get('puerta') === 'adaptar') { abrir('adaptar'); window.history.replaceState(null, '', '/lanzar'); }
         if (q) {
           const g = (j.ganadores as Ganador[]).find((x) => x.ad_id === q);
           abrir('iterar', { adId: q, adNombre: g?.nombre ?? undefined });

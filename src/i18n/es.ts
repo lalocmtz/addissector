@@ -2,6 +2,7 @@
 export const es: Record<string, string> = {
   'nav.meta': 'Meta',
   'nav.canvas': 'Canvas',
+  'nav.skills': 'Skills',
   'nav.brandsSettings': 'Marcas',
   'nav.sectionWork': 'Trabajo',
   'nav.sectionTools': 'Herramientas',
@@ -731,6 +732,7 @@ export const es: Record<string, string> = {
   'library.detail.copyId': 'Copiar ID',
   'library.detail.copied': 'Copiado',
   'library.detail.viewAnalysis': 'Ver análisis',
+  'library.detail.iterate': 'Iterar este anuncio',
   'library.detail.analyze': 'Analizar',
   'library.detail.tags': 'Etiquetas',
   'library.detail.dailySpend': 'Gasto diario',

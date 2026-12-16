@@ -673,6 +673,7 @@ function Detail({ ad, range, currency, eco, t, f, onClose }: { ad: LibraryAd; ra
               ) : (
                 <Link href="/meta/barrido" className={btn}>{t('library.detail.analyze')}</Link>
               )}
+              {ad.creative_id && <Link href={`/skills?skill=iterar-winner&anuncio=${ad.creative_id}`} className={btn}>{t('library.detail.iterate')}</Link>}
             </div>
           </div>
           <button onClick={onClose} title={t('common.close')} className="p-1.5 rounded-md text-ink-2 hover:text-ink hover:bg-surface-2 shrink-0"><X className="w-4 h-4" /></button>

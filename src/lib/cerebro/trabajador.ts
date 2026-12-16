@@ -15,6 +15,7 @@ import { ingestCreative, pendientesDeLeer } from '@/lib/brain-ingest-run';
 import { getGeminiKey } from '@/lib/gemini';
 import { signalFloor } from '@/lib/verdict';
 import { economiaDe, enlazarCopias, gastoPorAnuncio, refrescarVeredictos } from './gasto';
+import { clasificarMapa, pendientesDeMapa } from './mapa';
 import { claveFirecrawl } from './firecrawl';
 import { sincronizarMarca, type ResumenSync } from './organico';
 import { leerVoz, type AlcanceVoz } from './voz';
@@ -24,7 +25,7 @@ import { publicarEnEstudio } from './vivo';
 export const LIMITES = { topPorGasto: 30, ventanaDias: 30, analisisPorDia: 12, lecturasPorDia: 25, vozCadaDias: 7 } as const;
 
 export interface ResumenTrabajo {
-  copias: number; analizados: number; fallaron: number; leidos: number; organico: ResumenSync[]; voz: string[];
+  copias: number; analizados: number; fallaron: number; leidos: number; mapa: number; organico: ResumenSync[]; voz: string[];
   faltan: number; avisos: string[];
 }
 
@@ -44,7 +45,7 @@ export async function colaConSentido(sb: SupabaseClient, brandId: string): Promi
 const hoyUtc = () => `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
 
 export async function trabajarMarca(sb: SupabaseClient, userId: string, brandId: string, hasta: number): Promise<ResumenTrabajo> {
-  const r: ResumenTrabajo = { copias: 0, analizados: 0, fallaron: 0, leidos: 0, organico: [], voz: [], faltan: 0, avisos: [] };
+  const r: ResumenTrabajo = { copias: 0, analizados: 0, fallaron: 0, leidos: 0, mapa: 0, organico: [], voz: [], faltan: 0, avisos: [] };
   const queda = () => hasta - Date.now();
   const paso = async (nombre: string, f: () => Promise<void>) => {
     try { await f(); } catch (e) { r.avisos.push(`${nombre}: ${e instanceof Error ? e.message : 'falló'}`); }
@@ -85,6 +86,12 @@ export async function trabajarMarca(sb: SupabaseClient, userId: string, brandId:
     }
     if (i >= ids.length) return;
     if (!r.avisos.some((a) => a.startsWith('Lectura'))) r.faltan += ids.length - i;
+  });
+
+  await paso('Mapa', async () => {
+    if (queda() < 90_000) { r.faltan += (await pendientesDeMapa(sb, userId, brandId)).length ? 1 : 0; return; }
+    const m = await clasificarMapa(sb, userId, brandId, hasta - 30_000);
+    r.mapa = m.hechos; if (m.faltan) r.faltan += m.hechos ? m.faltan : 0;
   });
 
   await paso('Orgánico', async () => {

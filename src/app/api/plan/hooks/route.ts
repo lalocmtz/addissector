@@ -52,6 +52,7 @@ interface MetaAdRow {
   /** Los llena el clasificador al analizar: por eso el banco se alimenta solo. */
   persona_id: string | null;
   angle_id: string | null;
+  creative_id: string | null;
 }
 
 interface HookAd {
@@ -121,13 +122,25 @@ async function GET(request: NextRequest) {
   let adsById = new Map<string, MetaAdRow>();
   let aggByAdId = new Map<string, ReturnType<typeof aggregateByAd>[number]>();
 
-  if (metaIds.length > 0) {
+  const literal = new Map<string, { dicho: string | null; leido: string | null }>();
+  // Los hooks guardan unas veces el uuid interno y otras el id del anuncio en
+  // Meta. Pedir un id de Meta en la columna uuid tronaba toda la pestaña.
+  const uuids = metaIds.filter((x) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(x));
+  const deMeta = metaIds.filter((x) => /^\d+$/.test(x));
+  const filtro = [uuids.length ? `id.in.(${uuids.join(',')})` : '', deMeta.length ? `ad_id.in.(${deMeta.join(',')})` : ''].filter(Boolean).join(',');
+
+  if (filtro) {
     try {
       const metaRows = await fetchAll(() =>
-        sb.from('meta_ads').select('id,ad_id,name,thumbnail_url,asset_kind,persona_id,angle_id')
-          .eq('brand_id', brandId).in('id', metaIds).order('id'),
+        sb.from('meta_ads').select('id,ad_id,name,thumbnail_url,asset_kind,persona_id,angle_id,creative_id')
+          .eq('brand_id', brandId).or(filtro).order('id'),
       ) as unknown as MetaAdRow[];
-      adsById = new Map(metaRows.map((a) => [a.id, a]));
+      adsById = new Map(metaRows.flatMap((a) => [[a.id, a], ...(a.ad_id ? [[a.ad_id, a]] : [])] as [string, MetaAdRow][]));
+      const creativos = [...new Set(metaRows.map((a) => a.creative_id).filter((x): x is string => !!x))];
+      for (let i = 0; i < creativos.length; i += 100) {
+        const { data } = await sb.from('creatives').select('id,dicho:analysis->structural_analysis->winning_structure->>hook,leido:analysis->dashboard->hook->>text_overlay').in('id', creativos.slice(i, i + 100));
+        for (const c of data ?? []) literal.set(c.id as string, { dicho: (c as { dicho?: string }).dicho?.trim() || null, leido: (c as { leido?: string }).leido?.trim() || null });
+      }
 
       const metaAdIds = metaRows.map((a) => a.ad_id).filter((x): x is string => !!x);
       if (metaAdIds.length > 0) {
@@ -145,9 +158,10 @@ async function GET(request: NextRequest) {
   }
 
   const items = hooks.map((h) => {
-    const ads: HookAd[] = (h.ad_ids ?? [])
-      .map((metaId) => adsById.get(metaId))
-      .filter((a): a is MetaAdRow => !!a)
+    const suyos = [...new Set((h.ad_ids ?? []).map((metaId) => adsById.get(metaId)).filter((a): a is MetaAdRow => !!a))];
+    // Muchos títulos describen la mecánica; la frase real sale del análisis.
+    const lit = suyos.map((a) => (a.creative_id ? literal.get(a.creative_id) : undefined)).find((x) => x?.dicho || x?.leido);
+    const ads: HookAd[] = suyos
       .map((a) => {
         const agg = a.ad_id ? aggByAdId.get(a.ad_id) : undefined;
         return {
@@ -178,7 +192,7 @@ async function GET(request: NextRequest) {
     const hookRate = pesoTotal > 0
       ? ads.filter((a) => a.hook_rate != null && a.spend > 0).reduce((s, a) => s + (a.hook_rate ?? 0) * a.spend, 0) / pesoTotal
       : null;
-    return { ...h, kind: kindOf(h), ads, spend, hold_rate: hold, hook_rate: hookRate };
+    return { ...h, kind: kindOf(h), dicho: lit?.dicho ?? null, leido: lit?.leido ?? null, ads, spend, hold_rate: hold, hook_rate: hookRate };
   });
 
   // Más gasto primero; sin anuncios al final (empate → más reciente primero).

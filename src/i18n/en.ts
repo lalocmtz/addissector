@@ -3,6 +3,7 @@ export const en: Record<string, string> = {
   // App shell
   'nav.meta': 'Meta',
   'nav.canvas': 'Canvas',
+  'nav.skills': 'Skills',
   'nav.brandsSettings': 'Brands',
   'nav.sectionWork': 'Work',
   'nav.sectionTools': 'Tools',
@@ -735,6 +736,7 @@ export const en: Record<string, string> = {
   'library.detail.copyId': 'Copy ID',
   'library.detail.copied': 'Copied',
   'library.detail.viewAnalysis': 'View analysis',
+  'library.detail.iterate': 'Iterate this ad',
   'library.detail.analyze': 'Analyze',
   'library.detail.tags': 'Tags',
   'library.detail.dailySpend': 'Daily spend',

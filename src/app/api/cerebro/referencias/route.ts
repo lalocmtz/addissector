@@ -35,7 +35,8 @@ export async function GET(req: NextRequest) {
   const m = await marcaDeSesion(req.nextUrl.searchParams.get('brand'));
   if ('error' in m) return NextResponse.json({ error: m.error }, { status: m.status });
   const { data, error } = await m.sb.from('creatives').select('id,name,type,video_url,preview_url,duration,nota,transcript,analysis,created_at').eq('brand_id', m.brandId).eq('user_id', m.userId).eq('source', 'referencia').order('created_at', { ascending: false }).limit(100);
-  return error ? NextResponse.json({ error: errorClaro(error.message) }, { status: 500 }) : NextResponse.json({ referencias: data });
+  const { data: personas } = await m.sb.from('personas').select('id,name').eq('brand_id', m.brandId).eq('user_id', m.userId).eq('review_status', 'accepted').order('created_at');
+  return error ? NextResponse.json({ error: errorClaro(error.message) }, { status: 500 }) : NextResponse.json({ referencias: data, personas: personas ?? [] });
 }
 
 export async function DELETE(req: NextRequest) {

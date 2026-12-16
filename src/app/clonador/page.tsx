@@ -102,6 +102,8 @@ export default function ClonadorPage() {
             <input type="file" accept="video/*" className="hidden" disabled={!!subiendo} onChange={(e) => void subir(e.target.files?.[0])} />
           </label>
 
+          <p className="text-xs text-ink-3">¿Es una imagen? <Link href="/lanzar?puerta=adaptar" className="text-accent">Clónala en el adaptador de estáticos</Link>, que también genera las versiones. ¿Solo quieres el guion? <Link href="/skills?skill=iterar-winner" className="text-accent">Ve a Skills</Link>.</p>
+
           {error && <p className="text-xs text-danger">{error}</p>}
 
           {cargando ? (

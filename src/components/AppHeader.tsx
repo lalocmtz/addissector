@@ -21,7 +21,7 @@ import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope, Copy, Clapperboard } from 'lucide-react';
+  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope, Copy, Clapperboard, BookOpenText } from 'lucide-react';
 import type { MeData, BrandRow } from '@/lib/use-me';
 import { useT, useLocale, setLocaleCookie, type Locale } from '@/lib/i18n';
 
@@ -55,6 +55,7 @@ const WORK_TIKTOK = [
 ] as const;
 
 const TOOLS = [
+  { href: '/skills', key: 'nav.skills', icon: BookOpenText },
   { href: '/studio', key: 'nav.analyze', icon: Film },
   { href: '/app/marcas', key: 'nav.brandsSettings', icon: Settings },
 ] as const;
