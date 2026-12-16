@@ -21,7 +21,7 @@ import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope, Copy, Clapperboard, BookOpenText } from 'lucide-react';
+  Scan, ChevronDown, Check, Plus, LogOut, BarChart3, Library, Brain, Film, SunMoon, Settings, Menu, X, LayoutDashboard, ShoppingBag, Gauge, Rocket, Stethoscope, Copy, Clapperboard, BookOpenText, ListChecks } from 'lucide-react';
 import type { MeData, BrandRow } from '@/lib/use-me';
 import { useT, useLocale, setLocaleCookie, type Locale } from '@/lib/i18n';
 
@@ -35,6 +35,7 @@ const WORK = [
   { href: '/hoy', key: 'nav.today', icon: Gauge },
   { href: '/embudo', key: 'nav.funnel', icon: Stethoscope },
   { href: '/lanzar', key: 'nav.launch', icon: Rocket },
+  { href: '/tareas', key: 'nav.tasks', icon: ListChecks },
   { href: '/clonador', key: 'nav.cloner', icon: Copy },
   { href: '/estudio', key: 'nav.studioAi', icon: Clapperboard },
   { href: '/biblioteca', key: 'nav.library', icon: Library },

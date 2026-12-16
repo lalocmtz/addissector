@@ -3,6 +3,7 @@ export const en: Record<string, string> = {
   // App shell
   'nav.meta': 'Meta',
   'nav.canvas': 'Canvas',
+  'nav.tasks': 'Tasks',
   'nav.skills': 'Skills',
   'nav.brandsSettings': 'Brands',
   'nav.sectionWork': 'Work',

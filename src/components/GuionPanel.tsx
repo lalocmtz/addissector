@@ -2,6 +2,7 @@
 // Guiones completos de un anuncio: se escriben, se archivan y se copian para
 // Claude, para Maxfusion o para un creador.
 import { useState } from 'react';
+import Link from 'next/link';
 import { Loader2, PenLine, Trash2 } from 'lucide-react';
 import CopyButton from './CopyButton';
 import { Aviso, CAMPO, fecha, pedir, PRIMARIO, Segmento } from './cerebro-ui';
@@ -13,10 +14,10 @@ function Lista({ t, xs }: { t: string; xs: string[] }) {
   return xs?.length ? <div><h5 className="text-xs font-semibold text-ink">{t}</h5><ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-ink-2">{xs.map((x) => <li key={x}>{x}</li>)}</ul></div> : null;
 }
 
-export function GuionVista({ g }: { g: Guion }) {
+export function GuionVista({ g, creativeId }: { g: Guion; creativeId: string }) {
   return (
     <div className="space-y-4 text-sm">
-      <div className="flex flex-wrap gap-2">{DESTINOS.map((d) => <CopyButton key={d.id} text={copiarGuion(g, d.id)} label={d.id === 'creador' && g.tipo === 'estatico' ? 'Copiar para diseñador' : d.label} className="!bg-surface !text-accent" />)}</div>
+      <div className="flex flex-wrap gap-2">{DESTINOS.map((d) => <CopyButton key={d.id} text={copiarGuion(g, d.id)} label={d.id === 'creador' && g.tipo === 'estatico' ? 'Copiar para diseñador' : d.label} className="!bg-surface !text-accent" />)}{g.tipo === 'video' && <Link href={`/tareas?de=${creativeId}&guion=${g.id}`} className={PRIMARIO}>Mandar a mi editor</Link>}</div>
       <div>
         <p className="text-ink">{g.idea_central}</p>
         <p className="mt-1 text-xs text-ink-3">{g.avatar} · {CONCIENCIA[g.conciencia] ?? g.conciencia}{g.tipo === 'video' ? ` · ${g.duracion_s} s · ${palabras(vozDe(g))} palabras` : ` · ${g.formato}`}</p>
@@ -101,7 +102,7 @@ export default function GuionPanel({ brandId, creativeId, guiones: iniciales, pe
         </div>
       )}
       {error && <Aviso onClose={() => setError(null)}>{error}</Aviso>}
-      {g && <GuionVista g={g} />}
+      {g && <GuionVista g={g} creativeId={creativeId} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 export const es: Record<string, string> = {
   'nav.meta': 'Meta',
   'nav.canvas': 'Canvas',
+  'nav.tasks': 'Tareas',
   'nav.skills': 'Skills',
   'nav.brandsSettings': 'Marcas',
   'nav.sectionWork': 'Trabajo',
