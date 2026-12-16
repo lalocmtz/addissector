@@ -1309,11 +1309,18 @@ function panelCorreccion(p) {
         ta,
         el('div', { class: 'row' }, el('button', { class: 'btn pri', disabled: ocup || undefined, onclick: enviar }, `Enviar y corregir (≈ ${fmtUSD(MODELOS_IMG[S.ajustes.modeloImg].usd)})`), el('span', { class: 'mono muted' }, 'Ctrl/⌘ + Enter')))));
 }
+// Veo siempre genera audio (no se puede apagar en KIE). Si el prompt pide "no speech" con alguien mirando a cámara,
+// Veo suele fallar con "Audio generation failed": pedimos labios cerrados y solo ambiente.
+function promptVeo(prompt) {
+  if (/nobody talks/i.test(prompt)) return prompt;
+  const base = prompt.replace(/[,.]?\s*[A-Za-z\- ]*(ambience|tone|sound)[^.]*?no music[^.]*\.?\s*$/i, '.').replace(/\.\.$/, '.');
+  return base + ' Lips stay closed the whole time; nobody talks or mouths words. No on-screen text. Audio: soft natural room ambience only.';
+}
 function inputVideo(modelo, e, first, last) {
   const mv = MODELOS_VID[modelo];
   let d = Math.max(mv.min, Math.min(last ? mv.maxFL : mv.max, e.dur || 5));
   const prompt = e.prompt_video || e.descripcion || 'Subtle natural movement.';
-  if (modelo === 'veo-3-1') { d = d <= 4 ? 4 : d <= 6 ? 6 : 8; return { i: { prompt, model: 'veo3_lite', image_urls: last ? [first, last] : [first], generation_type: 'FIRST_AND_LAST_FRAMES_2_VIDEO', aspect_ratio: '9:16', resolution: '1080p', duration: d }, d }; }
+  if (modelo === 'veo-3-1') { d = d <= 4 ? 4 : d <= 6 ? 6 : 8; return { i: { prompt: promptVeo(prompt), model: 'veo3_lite', image_urls: last ? [first, last] : [first], generation_type: 'FIRST_AND_LAST_FRAMES_2_VIDEO', aspect_ratio: '9:16', resolution: '1080p', duration: d }, d }; }
   if (modelo === 'google/gemini-omni-flash-1-2') { const i = { prompt, duration: d, aspect_ratio: '9:16', resolution: S.ajustes.resVid, first_frame_url: first }; if (last) i.last_frame_url = last; return { i, d }; }
   if (modelo === 'bytedance/seedance-2') { const i = { prompt, first_frame_url: first, resolution: S.ajustes.resVid, aspect_ratio: '9:16', duration: d, generate_audio: !!S.ajustes.audioClips, return_last_frame: true }; if (last) i.last_frame_url = last; return { i, d }; }
   const i = { prompt, image_urls: last ? [first, last] : [first], sound: !!S.ajustes.audioClips, duration: String(d), aspect_ratio: '9:16', mode: 'std' }; return { i, d };
