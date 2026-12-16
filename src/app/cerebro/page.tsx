@@ -15,11 +15,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Loader2, Send, Trash2, Plus, X, Brain, Lightbulb, ChevronDown, ChevronRight, Save,
   FileText, Upload, Users, Compass, Zap, CheckCircle2, Globe, Search, Sparkles, PenLine,
-  Copy, ArrowLeftRight, AlertTriangle, Film, TrendingUp,
+  Copy, ArrowLeftRight, AlertTriangle, Film, TrendingUp, LayoutDashboard, Radio, Clapperboard,
 } from 'lucide-react';
 import AppHeader from '@/components/AppHeader';
 import BrainSync from '@/components/BrainSync';
 import CerebroQueFunciona from '@/components/CerebroQueFunciona';
+import CerebroResumen from '@/components/CerebroResumen';
+import CerebroOrganico from '@/components/CerebroOrganico';
+import CerebroReferencias from '@/components/CerebroReferencias';
 import Sheet, { type SheetCol } from '@/components/Sheet';
 import { createBrowserClient } from '@/lib/supabase-browser';
 import { beginPending, endPending, usePendingWarning } from '@/lib/pending-saves';
@@ -41,12 +44,14 @@ interface Learning {
   active: boolean; source: string | null; created_at?: string | null;
   status?: string | null; suspect?: boolean | null;
   dimension?: string | null; dimension_value?: string | null;
+  signo?: string | null;
 }
 interface Persona {
   id: string; name: string | null; description: string | null; pains: string | null;
   desires: string | null; objections: string | null; awareness_stage: string | null;
   callout: string | null; education_gap: string | null; solutions: string | null; offer_fit: string | null;
   evidence: string | null; status: string | null; source: string | null;
+  review_status?: string | null;
 }
 interface Angle {
   id: string; code: string | null; name: string | null; persona_id: string | null;
@@ -78,7 +83,10 @@ interface Note {
 // ---------------------------------------------------------------------------
 
 const TABS = [
+  { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
   { id: 'chat', label: 'Chat', icon: Brain },
+  { id: 'organico', label: 'Orgánico', icon: Radio },
+  { id: 'referencias', label: 'Referencias', icon: Clapperboard },
   { id: 'funciona', label: 'Qué funciona', icon: TrendingUp },
   { id: 'avatares', label: 'Avatares', icon: Users },
   { id: 'conceptos', label: 'Conceptos', icon: Compass },
@@ -395,12 +403,12 @@ function CerebroInner() {
   const [tab, setTab] = useState<TabId>(() => {
     const t = params.get('tab') ?? '';
     if (TABS.some((x) => x.id === t)) return t as TabId;
-    return TAB_ALIASES[t] ?? 'chat';
+    return TAB_ALIASES[t] ?? 'resumen';
   });
 
   const goTab = (id: TabId) => {
     setTab(id);
-    router.replace(id === 'chat' ? '/cerebro' : `/cerebro?tab=${id}`, { scroll: false });
+    router.replace(id === 'resumen' ? '/cerebro' : `/cerebro?tab=${id}`, { scroll: false });
   };
 
   return (
@@ -429,7 +437,10 @@ function CerebroInner() {
 
       <section className="flex-1 px-4 sm:px-6 py-5">
         <div className="max-w-[1400px] mx-auto">
-          <BrainSync key={activeBrandId} brandId={activeBrandId} />
+          {tab !== 'resumen' && tab !== 'organico' && tab !== 'referencias' && <BrainSync key={activeBrandId} brandId={activeBrandId} />}
+          {tab === 'resumen' && <CerebroResumen key={activeBrandId} brandId={activeBrandId} onTab={(t) => goTab(t as TabId)} />}
+          {tab === 'organico' && <CerebroOrganico key={activeBrandId} brandId={activeBrandId} />}
+          {tab === 'referencias' && <CerebroReferencias key={activeBrandId} brandId={activeBrandId} />}
           {tab === 'chat' && <ChatTab brandId={activeBrandId} brandName={activeBrand?.name ?? ''} />}
           {tab === 'funciona' && <CerebroQueFunciona key={activeBrandId} brandId={activeBrandId} />}
           {tab === 'avatares' && <PersonasTab key={activeBrandId} brandId={activeBrandId} />}
@@ -761,7 +772,9 @@ function anunciosDe(ads: LibAd[], personaId: string): LibAd[] {
 }
 
 function PersonasTab({ brandId }: { brandId: string | null }) {
-  const { items, loading, error, setError, create, patch, remove } = useBank<Persona>('/api/plan/personas', brandId);
+  const { items: todas, loading, error, setError, create, patch, remove } = useBank<Persona>('/api/plan/personas', brandId);
+  // Las propuestas de la IA esperan visto bueno en Resumen: aquí solo lo aceptado.
+  const items = useMemo(() => todas.filter((p) => !p.review_status || p.review_status === 'accepted'), [todas]);
   const lib = useAngleStats(brandId);
   const porPersona = useMemo(() => contarPor(lib.ads, 'persona_id'), [lib.ads]);
   const [sel, setSel] = useState<string | null>(null);

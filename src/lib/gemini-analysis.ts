@@ -45,7 +45,7 @@ export interface GeminiCreativeResult {
 
 const enumLine = (d: Exclude<Dimension, 'hook'>) => DIMENSION_VALUES[d].join('|');
 
-function buildPrompt(kind: CreativeKind, adName: string, durationHint: number | null): string {
+function buildPrompt(kind: CreativeKind, adName: string, durationHint: number | null, detalle = false): string {
   const esVideo = kind === 'video';
   return `Eres un Creative Strategist senior de anuncios de Meta (Facebook/Instagram) para ecommerce en México. Analiza ${esVideo ? 'este VIDEO completo (imagen + audio + texto en pantalla)' : 'esta IMAGEN de anuncio'} y devuelve SOLO un objeto JSON, sin markdown ni texto alrededor.
 
@@ -58,6 +58,8 @@ REGLAS DURAS
 - Los campos "dimensions" usan EXACTAMENTE los valores permitidos que se listan; si ninguno aplica usa "other" (o "none" donde exista).
 - Los números son números (no strings). Scores de 1 a 10 salvo overall_score (0-100).
 - En "verdict", "signals", "winning_recipe", "keep" y "test" está PROHIBIDA la jerga (nada de Schwartz, PAS, AIDA, awareness, thumbstop): habla como si le explicaras a un dueño de negocio ocupado.
+${detalle && esVideo ? `
+- DESARME CUADRO POR CUADRO: en "dashboard.visual_frames" pon UNA entrada por cada corte o cambio de toma, en orden y hasta 40, y agrega en cada una "said" con lo que se dice en ese momento, verbatim y en su idioma original, y "funcion" con el trabajo que hace esa toma: hook | agita | mecanismo | demostración | prueba | objeción | oferta | cta | transición. Los tiempos se observan, no se calculan; si algo no se ve o no se oye claro, escribe "no se distingue".` : ''}
 
 FORMATO (usa exactamente estos nombres de campo):
 {
@@ -192,6 +194,8 @@ export interface AnalyzeInput {
   apiKey: string;
   adName: string;
   durationHint?: number | null;
+  /** Una entrada por corte, con lo que se dice en cada toma (referencias). */
+  detalle?: boolean;
 }
 
 /**
@@ -201,7 +205,7 @@ export interface AnalyzeInput {
  */
 export async function analyzeCreativeWithGemini(input: AnalyzeInput): Promise<GeminiCreativeResult> {
   const { part, uploaded } = await mediaPart(input.bytes, input.mime, input.apiKey, { displayName: input.adName });
-  const parts: GeminiPart[] = [part, { text: buildPrompt(input.kind, input.adName, input.durationHint ?? null) }];
+  const parts: GeminiPart[] = [part, { text: buildPrompt(input.kind, input.adName, input.durationHint ?? null, input.detalle ?? false) }];
 
   let json: Record<string, unknown>;
   let model: string;

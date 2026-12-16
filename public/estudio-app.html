@@ -690,6 +690,9 @@ function docsDe(key) { return [...S.docs.values()].filter(d => d.marca === key).
 function contextoMarca(key) {
   const m = marcaDe(key);
   const partes = CEREBRO_CAMPOS.map(([k, label, , , max]) => { const t = String(m[k] || '').trim(); if (!t) return null; return `## ${label.toUpperCase()}\n${t.length > max ? t.slice(0, max) + ' […]' : t}`; }).filter(Boolean);
+  // Lo que el Cerebro aprendió de los anuncios, los comentarios y las referencias (lo escribe el servidor cada día).
+  const vivo = String((S.marcas.get(key) || {}).vivo || '').trim();
+  if (vivo) partes.push(`## LO QUE EL CEREBRO SABE HOY\n${vivo.slice(0, 5500)}`);
   return partes.length ? `CEREBRO DE MARCA · ${m.nombre} (es la fuente de verdad: úsalo, cítalo y no lo contradigas)\n${partes.join('\n\n')}` : `MARCA: ${m.nombre} (sin cerebro cargado todavía: trabaja con criterio general y dilo)`;
 }
 function guardarMarca(key, fn) {

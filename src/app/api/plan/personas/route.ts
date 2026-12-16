@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 
 const crud = makeCrud({
   table: 'personas',
-  select: 'id,name,callout,description,pains,education_gap,solutions,desires,objections,offer_fit,awareness_stage,evidence,status,source,created_at',
+  select: 'id,name,callout,description,pains,education_gap,solutions,desires,objections,offer_fit,awareness_stage,evidence,status,source,review_status,reviewed_at,created_at',
   writable: ['name', 'callout', 'description', 'pains', 'education_gap', 'solutions', 'desires', 'objections', 'offer_fit', 'awareness_stage', 'evidence', 'status'],
   notNull: ['name'],
 });

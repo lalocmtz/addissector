@@ -1,9 +1,12 @@
 // =============================================================================
 // AdDNA — El cerebro se alimenta solo.
 //
-// Toma UN creativo ya analizado (que por definición es un anuncio ganador),
-// saca los candidatos con el extractor determinista, los cruza con los bancos
-// que ya existen y escribe en el Cerebro lo que de verdad aporta algo nuevo.
+// Toma UN creativo ya analizado y primero pregunta qué hizo con dinero real:
+//   ganador   → se aprende de él: hooks, aprendizajes, y avatar/ángulo como
+//               PROPUESTA que una persona acepta o rechaza
+//   perdedor  → se aprende qué evitar (la antiversión), nada más
+//   el resto  → no se aprende nada todavía; si luego gana o pierde, se relee
+// Las referencias que sube una persona no pasan por aquí: no tienen números.
 //
 // El LLM entra UNA sola vez y sólo para dos cosas:
 //   1. Reconciliar: ¿este ángulo ya lo tengo? -> merge en vez de duplicar.
@@ -17,10 +20,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { anthropicApiKey, MODEL } from '@/lib/ai';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from './supabase';
-import { aggregateByAd, AD_DAILY_COLUMNS, type AdDailyRow } from '@/lib/metrics';
-import { extractCandidates, type IngestCandidates, type IngestMetrics } from './brain-ingest';
+import { buildEvidence, extractCandidates, type IngestCandidates, type IngestMetrics } from './brain-ingest';
+import { economiaDe, veredictoDe, type Veredicto } from '@/lib/cerebro/gasto';
+import { arr, obj, pedirJson, str } from '@/lib/ai-json';
 import type { AnalysisResult } from './analysis-schema';
-import { fetchAll } from '@/lib/fetch-all';
 
 
 // ---------------------------------------------------------------------------
@@ -82,14 +85,14 @@ interface BrainDecision {
 // Prompt
 // ---------------------------------------------------------------------------
 
-const SYSTEM = `Eres el bibliotecario del cerebro de una marca de ecommerce. Cada anuncio que llega YA es un ganador: tu trabajo es decidir qué de lo que trae merece entrar al banco y qué ya está ahí con otro nombre.
+const SYSTEM = `Eres el bibliotecario del cerebro de una marca de ecommerce. El anuncio que llega ganó con dinero real (sus números vienen en la evidencia): tu trabajo es decidir qué de lo que trae merece entrar al banco y qué ya está ahí con otro nombre.
 
 Recibes CANDIDATOS extraídos del análisis de un anuncio y los BANCOS que la marca ya tiene. Devuelves decisiones.
 
 REGLAS DURAS:
 - ÁNGULOS: si ya existe un ángulo que cubre el MISMO dolor y el MISMO mecanismo, devuelve "merge" con su id y escribe en "learnings_append" UNA línea nueva con lo que este anuncio confirma o agrega. NUNCA dupliques ángulos: el banco tiene que converger, no explotar. Sólo devuelve "create" si el dolor o el mecanismo son genuinamente distintos a todo lo que hay.
 - CODE del ángulo: MAYÚSCULAS, UNA sola palabra, sin acentos ni espacios, máximo 12 caracteres. Si es "merge", conserva el code existente tal cual.
-- PERSONAS: si ya hay una persona que es la misma gente (aunque esté escrita distinto), devuelve "merge" con su id. Sólo "create" si es un avatar realmente nuevo.
+- PERSONAS: un avatar es alguien que COMPRA el producto y es adulto. Si el anuncio busca creadores, empleados o prospectos, o si quien sale es menor de edad, devuelve "skip". Si ya hay una persona que es la misma gente (aunque esté escrita distinto), devuelve "merge" con su id. Sólo "create" si es un avatar realmente nuevo.
 - HOOKS: crea uno sólo si es distinto en ESTRUCTURA de los que ya hay, no sólo en palabras. Mismo mecanismo con otras palabras = "skip".
 - APRENDIZAJES: crea uno sólo si es específico y accionable. PROHIBIDO "buen hook", "buena edición", "buen ritmo" y cualquier obviedad. Cada aprendizaje debe decir QUÉ mecanismo funcionó con QUÉ persona. Si ya existe uno que dice lo mismo, "skip".
 - Todo en español de México, directo, sin jerga de marketing gringo, sin adjetivos de relleno.
@@ -167,12 +170,13 @@ export async function ingestCreative(opts: IngestOptions): Promise<IngestSummary
   // 1 · El creativo -----------------------------------------------------------
   const { data: creative } = await sb
     .from('creatives')
-    .select('id,brand_id,name,ad_name,meta_ad_id,analysis,transcript')
+    .select('id,brand_id,name,ad_name,meta_ad_id,analysis,transcript,source')
     .eq('id', opts.creativeId)
     .eq('user_id', opts.userId)
     .maybeSingle();
 
   if (!creative) return emptySummary('No encontré ese creativo.');
+  if (creative.source === 'referencia') { await markIngested(sb, opts.creativeId, 'referencia'); return emptySummary(); }
   if (!creative.analysis) return emptySummary('Ese creativo todavía no tiene análisis.');
 
   const brandId: string | null = (opts.brandId as string) || creative.brand_id || null;
@@ -182,57 +186,49 @@ export async function ingestCreative(opts: IngestOptions): Promise<IngestSummary
   if (!adName) {
     // Sin nombre no hay evidencia posible: se marca como leído para que el
     // backfill no se quede atorado en él para siempre.
-    await markIngested(sb, opts.creativeId);
+    await markIngested(sb, opts.creativeId, 'sin_nombre');
     return emptySummary('El creativo no tiene nombre: sin él no hay evidencia.');
   }
 
-  // 2 · Sus números reales en Meta (la evidencia) -----------------------------
+  // 2 · Qué hizo con dinero real: todas las copias que usan este creativo ------
   const metaAdId: string | null = (creative as { meta_ad_id?: string | null }).meta_ad_id ?? null;
   const metrics: IngestMetrics = {};
   let dossier = '';
+  let veredicto: Veredicto = 'sin_senal';
   try {
-    const { data: metaAds } = await sb
+    const { data: anuncios } = await sb
       .from('meta_ads')
-      .select('ad_id,name,fusion,dossier_meta,dossier_video')
-      .eq('brand_id', brandId);
-    // Prefer the pinned meta_ad_id of the creative; the name is a fallback.
-    const metaAdId = (creative as { meta_ad_id?: string | null }).meta_ad_id ?? null;
-    const hit = (metaAds ?? []).find((m) => (metaAdId && m.ad_id === metaAdId) || norm(String(m.name)) === norm(adName));
-    if (hit) {
-      dossier = [
-        txt(hit.fusion).slice(0, 3000),
-        txt(hit.dossier_meta).slice(0, 1500),
-        txt(hit.dossier_video).slice(0, 1500),
-      ]
-        .filter(Boolean)
-        .join('\n\n');
-    }
-
-    const from = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-    const daily = await fetchAll(() => sb
-      .from('ad_daily')
-      .select(AD_DAILY_COLUMNS)
+      .select('ad_id,fusion,dossier_meta,dossier_video')
       .eq('brand_id', brandId)
-      .not('ad_id', 'is', null)
-      .gte('date', from)
-      .order('date').order('ad_id'));
-    const agg = aggregateByAd(daily as unknown as AdDailyRow[]);
-    const ad = agg.find((a) => (hit?.ad_id && a.ad_id === hit.ad_id) || norm(a.ad_name) === norm(adName));
-    if (ad) {
-      metrics.spend = ad.spend;
-      metrics.roas = ad.roas;
-      metrics.hookRate = ad.hook_rate;
+      .or(metaAdId ? `creative_id.eq.${creative.id},ad_id.eq.${metaAdId}` : `creative_id.eq.${creative.id}`);
+    const conTexto = (anuncios ?? []).find((m) => txt(m.fusion) || txt(m.dossier_meta) || txt(m.dossier_video));
+    if (conTexto) dossier = [txt(conTexto.fusion).slice(0, 3000), txt(conTexto.dossier_meta).slice(0, 1500), txt(conTexto.dossier_video).slice(0, 1500)].filter(Boolean).join('\n\n');
+    const ids = [...new Set([...(anuncios ?? []).map((a) => a.ad_id as string), ...(metaAdId ? [metaAdId] : [])])];
+    if (ids.length) {
+      let gasto = 0, ingreso = 0, v3s = 0, imp = 0;
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await sb.from('ad_daily').select('spend,revenue,v3s,impressions').eq('brand_id', brandId).in('ad_id', ids).order('date').order('id').range(desde, desde + 999);
+        if (error) throw new Error(error.message);
+        for (const d of data ?? []) { gasto += Number(d.spend) || 0; ingreso += Number(d.revenue) || 0; v3s += Number(d.v3s) || 0; imp += Number(d.impressions) || 0; }
+        if ((data ?? []).length < 1000) break;
+      }
+      metrics.spend = gasto;
+      metrics.roas = gasto > 0 ? ingreso / gasto : null;
+      metrics.hookRate = imp > 0 && v3s > 0 ? (100 * v3s) / imp : null;
+      veredicto = veredictoDe(gasto, ingreso, await economiaDe(sb, brandId));
     }
-  } catch {
-    /* sin métricas: la evidencia se queda con el nombre del anuncio */
+  } catch (e) {
+    return emptySummary(`No pude leer los números del anuncio: ${e instanceof Error ? e.message : 'error'}`);
   }
+  if (veredicto === 'sin_senal' || veredicto === 'medio') { await markIngested(sb, opts.creativeId, veredicto); return emptySummary(); }
+  if (veredicto === 'perdedor') return aprenderQueEvitar(sb, opts, { brandId, adName, metaAdId, analysis: creative.analysis as Record<string, unknown>, transcript: txt(creative.transcript), metrics });
 
   // 3 · Candidatos deterministas ---------------------------------------------
   const candidates = extractCandidates(creative.analysis as AnalysisResult, adName, metrics);
   const nothing =
     !candidates.persona && !candidates.angle && !candidates.hooks.length && !candidates.learnings.length;
   if (nothing) {
-    await markIngested(sb, opts.creativeId);
+    await markIngested(sb, opts.creativeId, veredicto);
     return emptySummary();
   }
 
@@ -240,7 +236,7 @@ export async function ingestCreative(opts: IngestOptions): Promise<IngestSummary
 
   // 4 · Los bancos que ya existen, en forma compacta --------------------------
   const [personasRes, anglesRes, hooksRes, learningsRes] = await Promise.all([
-    sb.from('personas').select('id,name').eq('brand_id', brandId).eq('user_id', opts.userId).limit(200),
+    sb.from('personas').select('id,name,description,review_status').eq('brand_id', brandId).eq('user_id', opts.userId).limit(200),
     sb.from('angles').select('id,code,name,pain,mechanism:psychology').eq('brand_id', brandId).eq('user_id', opts.userId).limit(200),
     sb.from('hook').select('id,title').eq('brand_id', brandId).eq('user_id', opts.userId).limit(200),
     sb.from('learnings').select('id,text').eq('brand_id', brandId).eq('user_id', opts.userId).limit(200),
@@ -318,7 +314,8 @@ export async function ingestCreative(opts: IngestOptions): Promise<IngestSummary
           objections: txt(pd.objections) || null,
           awareness_stage: txt(pd.awareness_stage) || null,
           evidence: ev,
-          status: 'activa',
+          status: 'probando',
+          review_status: 'proposed',
           source: 'ia',
         })
         .select('id')
@@ -374,7 +371,8 @@ export async function ingestCreative(opts: IngestOptions): Promise<IngestSummary
         objection: txt(ad.objection) || null,
         awareness_stage: txt(ad.awareness_stage) || null,
         funnel_stage: txt(ad.funnel_stage) || 'tofu',
-        status: 'ganador',
+        status: 'probando',
+        review_status: 'proposed',
         evidence: ev,
         learnings: txt(ad.learnings_append) || null,
         source: 'ia',
@@ -447,6 +445,7 @@ export async function ingestCreative(opts: IngestOptions): Promise<IngestSummary
       source_ad: adName,
       source: 'ia',
       source_creative: opts.creativeId,
+      signo: 'funciona',
       active: true,
     }));
   if (learningRows.length) {
@@ -458,13 +457,59 @@ export async function ingestCreative(opts: IngestOptions): Promise<IngestSummary
   }
 
   // 7 · Marcar como leído -----------------------------------------------------
-  await markIngested(sb, opts.creativeId);
+  await markIngested(sb, opts.creativeId, veredicto);
 
   return { created, merged, items };
 }
 
-async function markIngested(sb: SupabaseClient, creativeId: string) {
-  await sb.from('creatives').update({ ingested_at: new Date().toISOString() }).eq('id', creativeId);
+/** Guarda con qué veredicto se leyó: si después cambia, se vuelve a leer. */
+async function markIngested(sb: SupabaseClient, creativeId: string, veredicto: string) {
+  await sb.from('creatives').update({ ingested_at: new Date().toISOString(), ingesta_veredicto: veredicto }).eq('id', creativeId);
+}
+
+// ---------------------------------------------------------------------------
+// La antiversión: qué evitar, sacado de un anuncio que gastó y perdió
+// ---------------------------------------------------------------------------
+
+const EVITAR = `Analizas un anuncio que gastó dinero real y devolvió menos que el equilibrio de la marca. Escribe qué NO repetir.
+- 1 a 3 lecciones. Cada una nombra el elemento concreto que falló (el hook, cuándo aparece la oferta, la prueba, el cierre, el formato) y por qué pudo fallar con ese comprador.
+- "en_su_lugar": qué hacer en vez de eso, tomado de los ganadores que te doy.
+- Un solo anuncio no prueba una ley: escribe "en este anuncio…", no "nunca funciona…".
+- Si nada en el creativo explica la pérdida, devuelve la lista vacía: puede ser el público, la oferta o la página.
+- Español de México, directo. No inventes datos.`;
+
+async function aprenderQueEvitar(sb: SupabaseClient, opts: IngestOptions, a: { brandId: string; adName: string; metaAdId: string | null; analysis: Record<string, unknown>; transcript: string; metrics: IngestMetrics }): Promise<IngestSummary> {
+  const evidence = buildEvidence(a.adName, a.metrics);
+  try {
+    const { data: gan } = await sb.from('learnings').select('text,evidence').eq('brand_id', a.brandId).eq('user_id', opts.userId).eq('signo', 'funciona').eq('active', true).order('created_at', { ascending: false }).limit(12);
+    const { structural_analysis, dashboard, verdict, signals, summary, dimensions } = a.analysis;
+    const out = await pedirJson<{ lecciones: { texto: string; en_su_lugar: string }[] }>({
+      system: EVITAR,
+      contenido: [{ type: 'text', text: `ANUNCIO QUE PERDIÓ: ${evidence}\n\nGUION:\n${a.transcript.slice(0, 2500) || '(sin voz)'}\n\nANÁLISIS:\n${JSON.stringify({ summary, verdict, signals, dimensions, structural_analysis, dashboard }).slice(0, 9000)}\n\nLO QUE SÍ HA FUNCIONADO EN LA MARCA:\n${(gan ?? []).map((l) => `- ${l.text} (${l.evidence ?? ''})`).join('\n') || '(todavía nada medido)'}` }],
+      nombre: 'entregar_lecciones', descripcion: 'Entrega qué evitar.',
+      esquema: { properties: { lecciones: arr(obj({ texto: str('Qué evitar, en una o dos frases.'), en_su_lugar: str('Qué hacer en vez de eso.') }), 0, 3) }, required: ['lecciones'] },
+      maxTokens: 1500,
+    });
+    // Releer un anuncio reemplaza sus lecciones anteriores: no las acumula.
+    await sb.from('learnings').delete().eq('brand_id', a.brandId).eq('source_creative', opts.creativeId).eq('signo', 'evitar').eq('status', 'candidate');
+    const filas = (out.lecciones ?? []).filter((l) => txt(l.texto)).map((l) => ({
+      user_id: opts.userId, brand_id: a.brandId, text: `${txt(l.texto)}${txt(l.en_su_lugar) ? ` En su lugar: ${txt(l.en_su_lugar)}` : ''}`,
+      evidence, source_ad: a.adName, source: 'ia', source_creative: opts.creativeId, signo: 'evitar', active: true, ad_ids: a.metaAdId ? [a.metaAdId] : [],
+    }));
+    if (filas.length) { const { error } = await sb.from('learnings').insert(filas); if (error) return emptySummary(error.message); }
+    await markIngested(sb, opts.creativeId, 'perdedor');
+    return { created: { ...zero(), learnings: filas.length }, merged: zero(), items: filas.map((f) => ({ kind: 'aprendizaje' as const, action: 'create' as const, label: f.text })) };
+  } catch (e) {
+    return emptySummary(e instanceof Error ? e.message : 'Error sacando qué evitar');
+  }
+}
+
+/** Creativos que faltan por leer, o que cambiaron a ganador/perdedor desde que se leyeron. */
+export async function pendientesDeLeer(sb: SupabaseClient, userId: string, brandId: string): Promise<string[]> {
+  const { data } = await sb.from('creatives').select('id,veredicto,ingesta_veredicto,ingested_at,source')
+    .eq('user_id', userId).eq('brand_id', brandId).not('analysis', 'is', null)
+    .or('ingested_at.is.null,veredicto.in.(ganador,perdedor)').order('created_at', { ascending: false }).limit(1000);
+  return (data ?? []).filter((c) => c.source !== 'referencia' && (c.ingested_at == null || c.veredicto !== c.ingesta_veredicto)).map((c) => c.id as string);
 }
 
 /** Cuántos análisis de la marca todavía no ha leído el cerebro. */
@@ -473,14 +518,7 @@ export async function pendingCount(
   userId: string,
   brandId: string
 ): Promise<number> {
-  const { count } = await sb
-    .from('creatives')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId)
-    .eq('brand_id', brandId)
-    .not('analysis', 'is', null)
-    .is('ingested_at', null);
-  return count ?? 0;
+  return (await pendientesDeLeer(sb, userId, brandId)).length;
 }
 
 export type { IngestCandidates };

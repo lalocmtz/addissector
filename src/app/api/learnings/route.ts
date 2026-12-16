@@ -19,10 +19,10 @@ export async function GET(request: NextRequest) {
   const sb = getSupabase();
   let q = sb
     .from('learnings')
-    .select('id,text,evidence,source_ad,active,source,created_at,status,suspect,experiment_id,persona_id,angle_id,concept_id,hook_id,dimension,dimension_value')
+    .select('id,text,evidence,source_ad,active,source,created_at,status,suspect,experiment_id,persona_id,angle_id,concept_id,hook_id,dimension,dimension_value,signo')
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
-    .limit(200);
+    .limit(400);
   if (id) q = q.eq('id', id); else q = q.eq('brand_id', brandId!);
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

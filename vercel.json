@@ -56,6 +56,21 @@
     },
     "src/app/api/estudio/piloto/run/route.ts": {
       "maxDuration": 300
+    },
+    "src/app/api/cerebro/worker/run/route.ts": {
+      "maxDuration": 300
+    },
+    "src/app/api/cerebro/referencias/route.ts": {
+      "maxDuration": 300
+    },
+    "src/app/api/organico/sync/route.ts": {
+      "maxDuration": 300
+    },
+    "src/app/api/organico/voz/route.ts": {
+      "maxDuration": 300
+    },
+    "src/app/api/meta/analyze-fast/route.ts": {
+      "maxDuration": 300
     }
   },
   "crons": [
@@ -70,6 +85,10 @@
     {
       "path": "/api/estudio/piloto/run",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cerebro/worker/run",
+      "schedule": "30 14 * * *"
     }
   ]
 }

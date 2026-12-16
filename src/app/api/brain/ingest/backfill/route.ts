@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/supabase';
 import { getSessionUser } from '@/lib/supabase-server';
-import { ingestCreative, pendingCount, type IngestCounts, type IngestItem } from '@/lib/brain-ingest-run';
+import { ingestCreative, pendientesDeLeer, pendingCount, type IngestCounts, type IngestItem } from '@/lib/brain-ingest-run';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -30,21 +30,13 @@ export async function POST(request: NextRequest) {
   let lastError: string | undefined;
 
   try {
-    const { data: pend } = await sb
-      .from('creatives')
-      .select('id')
-      .eq('user_id', user.id)
-      .eq('brand_id', body.brandId)
-      .not('analysis', 'is', null)
-      .is('ingested_at', null)
-      .order('created_at', { ascending: false })
-      .limit(BATCH);
+    const pend = (await pendientesDeLeer(sb, user.id, body.brandId)).slice(0, BATCH);
 
-    for (const row of pend ?? []) {
+    for (const creativeId of pend) {
       const summary = await ingestCreative({
         sb,
         userId: user.id,
-        creativeId: row.id as string,
+        creativeId,
         brandId: body.brandId,
       });
       processed++;

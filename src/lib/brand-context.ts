@@ -13,6 +13,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { verdictFor, resolveEconomics, fmtMoney, type Economics } from '@/lib/meta';
 import { aggregateByAd, AD_DAILY_COLUMNS, type AdDailyRow, type AdAggregate } from '@/lib/metrics';
 import { fetchAll } from '@/lib/fetch-all';
+import { fichaMarca } from '@/lib/cerebro/ficha';
+import { cerebroVivo, textoVivo } from '@/lib/cerebro/vivo';
 
 export interface BrandContextMeta {
   currency: string | null;
@@ -36,18 +38,22 @@ export async function buildBrandContextWithMeta(
 ): Promise<{ text: string; meta: BrandContextMeta }> {
   const own = { brand_id: brandId, user_id: userId };
 
-  const [brandRes, accountRes, brainRes, learningsRes, notesRes, docsRes, personasRes, anglesRes, conceptsRes, plannedRes, hooksRes] = await Promise.all([
+  const [brandRes, accountRes, brainRes, learningsRes, notesRes, docsRes, personasRes, anglesRes, conceptsRes, plannedRes, hooksRes, ficha, vivo] = await Promise.all([
     sb.from('brands').select('name,product,tone,economics').eq('id', brandId).eq('user_id', userId).single(),
     sb.from('ad_account').select('currency,timezone').eq('brand_id', brandId).eq('active', true).order('created_at').limit(1).maybeSingle(),
     sb.from('brain_sections').select('title,content').match(own).order('sort'),
-    sb.from('learnings').select('text,evidence,source_ad').match(own).eq('active', true).order('created_at', { ascending: false }).limit(30),
+    // Solo lo que no tiene signo (experimentos y notas a mano): lo aprendido de
+    // anuncios llega ya separado en "qué funciona" y "qué evitar" (cerebro/vivo).
+    sb.from('learnings').select('text,evidence,source_ad').match(own).eq('active', true).is('signo', null).neq('status', 'rejected').order('created_at', { ascending: false }).limit(30),
     sb.from('research_notes').select('kind,title,body,status').match(own).neq('status', 'descartado').order('created_at', { ascending: false }).limit(25),
     sb.from('brand_docs').select('filename,extracted_text').match(own).order('created_at', { ascending: false }).limit(12),
-    sb.from('personas').select('id,name,description,pains,desires,objections,awareness_stage,status').match(own).order('created_at'),
-    sb.from('angles').select('id,code,name,persona_id,pain,desire,mechanism,psychology,objection,awareness_stage,status,priority,evidence').match(own).order('created_at'),
+    sb.from('personas').select('id,name,description,pains,desires,objections,awareness_stage,status').match(own).eq('review_status', 'accepted').or('source.is.null,source.neq.ia,reviewed_at.not.is.null').order('created_at'),
+    sb.from('angles').select('id,code,name,persona_id,pain,desire,mechanism,psychology,objection,awareness_stage,status,priority,evidence').match(own).in('review_status', ['accepted', 'proposed']).order('created_at'),
     sb.from('concepts').select('id,code,name,angle_id,persona_id,narrative_format,hypothesis,status,origin').match(own).order('number'),
     sb.from('experiment_variant').select('ad_name,meta_ad_id,concept_id,experiment_id,status,hook,format').match(own).order('created_at'),
     sb.from('hook').select('id,title,status,ad_ids').match(own).order('created_at', { ascending: false }).limit(40),
+    fichaMarca(sb, userId, brandId),
+    cerebroVivo(sb, userId, brandId).catch(() => null),
   ]);
 
   const brand = brandRes.data;
@@ -102,6 +108,10 @@ export async function buildBrandContextWithMeta(
   if (brand?.tone) lines.push(`Tone: ${brand.tone}`);
   lines.push(`Economics (account currency ${currency ?? 'unknown'}): break-even ROAS ${eco.breakeven} · target ROAS ${eco.target} · kill spend ${money(eco.kill)}. A winner = sustained spend + ROAS ≥ ${eco.target}.`);
   lines.push(`Metric definitions: hook rate = 3-second views / impressions · hold = ThruPlays / 3-second views · ret75 = viewers reaching 75% / 3-second views. All money in ${currency ?? 'the account currency'}.`);
+
+  if (ficha) lines.push('\n# FICHA DE LA MARCA (fuente de verdad: si algo la contradice, gana la ficha)', ficha);
+  const textoDeHoy = vivo ? textoVivo(vivo) : '';
+  if (textoDeHoy) lines.push(`\n${textoDeHoy}`);
 
   const brain = brainRes.data ?? [];
   if (brain.length) {
@@ -175,7 +185,7 @@ export async function buildBrandContextWithMeta(
 
   const learnings = learningsRes.data ?? [];
   if (learnings.length) {
-    lines.push('\n# ACCUMULATED LEARNINGS');
+    lines.push('\n# LEARNINGS FROM EXPERIMENTS AND NOTES');
     lines.push(...learnings.map((l) => `- ${l.text}${l.evidence ? ` (evidence: ${l.evidence})` : ''}${l.source_ad ? ` [${l.source_ad}]` : ''}`));
   }
 
