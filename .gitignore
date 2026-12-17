@@ -48,3 +48,7 @@ next-env.d.ts
 _to_delete/
 .next-plan*
 .nb[0-9]*
+
+# Fichas de marca: traen gasto, ROAS y estrategia, y este repo es público
+marcas/*
+!marcas/README.md

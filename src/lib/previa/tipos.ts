@@ -62,6 +62,9 @@ const REGLAS: [RegExp, string, 'todas' | 'feelink'][] = [
   [/\b(100\s*%|totalmente|completamente)\s*(segur\w*|organic\w*|natural\w*|real\w*)/, 'es una afirmación absoluta', 'feelink'],
   [/\b(segur[ao]s?\s+para\s+(la|tu)\s+piel|no\s+(dana|irrita|lastima)|sin\s+(riesgo\w*|quimicos|toxicos))\b/, 'promete seguridad sobre la piel', 'feelink'],
   [/\b(corre\s+(por|a)|apurate|que\s+esperas|compra\s+ya|no\s+te\s+lo\s+pierdas|termina\s+hoy|solo\s+(por\s+)?hoy)\b/, 'empuja demasiado: el cierre debe invitar, y la urgencia necesita una fecha real', 'todas'],
+  [/\b(alergi\w*\s+(es\s+)?(nula|cero)|(cero|nula)\s+alergi\w*|nadie\s+(es|sale)\s+alergic\w*|no\s+(da|causa|provoca)\s+alergi\w*|piel\s+no\s+(lo|la)\s+rechaza)\b/, 'niega la alergia, y sí hay casos publicados con jagua', 'feelink'],
+  [/\b(aprobad[oa]\s+por\s+la\s+fda|sin\s+ppd|libre\s+de\s+ppd|no\s+deja\s+(ninguna\s+)?marca)\b/, 'afirma algo que todavía no podemos probar', 'feelink'],
+  [/\btinta\s+(100\s*%\s*)?(organica|natural)\b|\bcien\s+por\s+ciento\s+(organic|natural|segur|real|permanent)\w*/, 'es una afirmación absoluta', 'feelink'],
   [/\btres\s+capas\b/, 'explica las tres capas, y eso no funciona en esta marca', 'feelink'],
   [/\bhenna\b[^.?]{0,60}\b(encima|por\s+fuera|superficie)\b/, 'dice que la henna queda encima, y no es cierto: tiñe la misma capa externa', 'feelink'],
   [/\b(ultimas\s+piezas|hasta\s+agotar|quedan\s+pocas)\b/, 'usa una escasez que no se puede probar', 'feelink'],
@@ -76,21 +79,21 @@ export const REGLAS_TEXTO = `- Nunca nombres Shark Tank ni a sus participantes, 
 - Nada de afirmaciones médicas ni de seguridad ("cura", "no irrita", "segura para la piel", "100% natural").
 - Lo que el producto le hace a la piel (dónde queda, cuánto dura) sale SOLO de la ficha de marca o del pedido. Si falta, escribe [CONFIRMAR: qué dato].
 - Habla de piel como habla la gente: "pegado encima", "adentro de la piel", "hasta abajo". Nada de clase de anatomía ni de explicar "las tres capas".
-- Precios y ofertas: solo los de la ficha o los del pedido.`;
+- Si el tema es el miedo a la tinta, contesta de frente con la sección de miedos de la ficha: qué es, de dónde sale y qué pasa con la piel. Nunca digas que la alergia es nula ni que la piel "no lo rechaza".
+- Precios y ofertas: solo los de la ficha o los del pedido. "Por tiempo limitado" solo con fecha de cierre real.`;
 
-/** Cómo se arma todo guion. El cierre sale de los números de Feel Ink a 90 días (17-dic-2026): con la oferta a media historia
- *  los videos largos rindieron ROAS 2.25; sin oferta, 1.93; con la oferta solo al final, 1.65. Son pocos casos: se revisa. */
+/** Cómo se arma todo guion. El lugar de la oferta sale de los números de la cuenta (17-dic-2026, pocos casos: se revisa). */
 export const ESTRUCTURA_GUION = `CÓMO SE ARMA
 1. GOLPE (0 a 2 s). Desde el cuadro 0 ya está pasando algo físico: se despega, cae, se rompe, se revela, alguien reacciona. Nadie saluda ni presenta. Imagen, voz y texto dicen la misma idea, y se entiende sin sonido. De 5 a 10 palabras.
 2. TEMA. Se explica una sola cosa que valga la pena saber aunque nadie compre. Cada bloque se une al anterior con "pero" o "por eso"; si se une con "y luego", sobra.
 3. SEGUNDO GOLPE (entre el 40% y el 55%). Un giro corto que vuelve a abrir la curiosidad: "pero lo mejor no es eso".
 4. PAGO (antes del 75%). Se cumple lo que prometió el golpe y se ve en pantalla, aterrizado en lo que quien mira quiere para su vida.
-5. CIERRE. Una sola acción, en el mismo tono del video.
+5. CIERRE. Una sola acción, en el mismo tono del video. Si es anuncio, dice qué hacer con todas sus letras: "dale clic aquí abajo y elige el tuyo". Si el pedido trae el cierre, usa ese.
 
 LA OFERTA Y EL CIERRE
 - Si es anuncio, la oferta va DENTRO de la historia, en una frase con su número, como solución a una duda real ("y si no te decides por uno, te llevas cuatro y pagas tres"). De preferencia antes del segundo 20. Nunca aparece por primera vez en el último bloque.
-- El cierre invita, no empuja: una pregunta que se contesta sola, un regreso al golpe o una invitación tranquila. Nada de "corre", "ya", "apúrate", "qué esperas", ni urgencia sin fecha real.
-- Si es orgánico, no hay oferta ni precio. Cierra con el regreso al golpe o con una razón para mandárselo a alguien concreto. Nunca "sígueme", "comenta SÍ" ni "etiqueta a un amigo".
+- El cierre invita, no empuja. "Dale clic aquí abajo" dicho con calma está bien. Nada de "corre", "ya", "apúrate", "qué esperas", ni urgencia sin fecha real.
+- Si es orgánico, no hay oferta ni precio. Cierra con el regreso al golpe o con una razón para mandárselo a alguien concreto. Si el pedido pide comentarios, que sea con algo que de verdad se contesta ("¿cuál te pondrías primero?") o con la palabra que dé el equipo y lo que reciben. Nunca "sígueme", "comenta SÍ" ni "etiqueta a un amigo".
 - En pantalla, la oferta no se vuelve cartel: mismo estilo y casi el mismo tamaño que el resto.`;
 
 // --- Tiempos -------------------------------------------------------------------------

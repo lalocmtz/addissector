@@ -37,7 +37,7 @@ export async function contextoMarca(sb: SupabaseClient, userId: string, brandId:
     sb.from('brands').select('name').eq('id', brandId).maybeSingle(), fichaMarca(sb, userId, brandId),
     cerebroVivo(sb, userId, brandId).then((v) => textoVivo({ ...v, funciona: v.funciona.slice(0, 10), evitar: v.evitar.slice(0, 8), referencias: v.referencias.slice(0, 3) })).catch(() => ''),
   ]);
-  return { marca: String(marca?.name ?? ''), ficha: ficha?.slice(0, 18_000) ?? '(sin ficha: marca con [CONFIRMAR] todo dato del producto)', vivo: vivo.slice(0, 7000) };
+  return { marca: String(marca?.name ?? ''), ficha: ficha?.slice(0, 24_000) ?? '(sin ficha: marca con [CONFIRMAR] todo dato del producto)', vivo: vivo.slice(0, 7000) };
 }
 
 const estiloDibujo = (piel: boolean, estilo: string) => piel
@@ -88,7 +88,7 @@ function terminar(pedido: Pedido, bloques: Bloque[], cuadros: Cuadro[], marca: s
 export async function siguienteTanda(sb: SupabaseClient, userId: string, brandId: string): Promise<number> {
   const [{ data: e }, { data: m }] = await Promise.all([
     sb.from('experiment').select('number').eq('brand_id', brandId).eq('user_id', userId).not('number', 'is', null).order('number', { ascending: false }).limit(1),
-    sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', 'multiplicar').eq('data->>brand_id', brandId).limit(500),
+    sb.from('estudio_docs').select('data').eq('user_id', userId).in('col', ['multiplicar', 'motor']).eq('data->>brand_id', brandId).limit(500),
   ]);
   return Math.max(0, Number(e?.[0]?.number) || 0, ...(m ?? []).map((x) => Number((x.data as { tanda?: number }).tanda) || 0)) + 1;
 }

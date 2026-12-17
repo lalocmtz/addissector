@@ -474,6 +474,7 @@ export const es: Record<string, string> = {
   'nav.launch': 'Lanzar',
   'nav.cloner': 'Clonador',
   'nav.multiply': 'Multiplicar',
+  'nav.scripts': 'Guiones',
   'nav.studioAi': 'Estudio IA',
   'ws.title': 'Producción',
   'ws.subtitle': 'Arma tandas de piezas, copia los códigos, súbelas a Meta con ese nombre y aquí se miden solas.',
