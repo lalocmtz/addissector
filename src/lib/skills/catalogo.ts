@@ -29,16 +29,16 @@ const REGLAS = `## Reglas que no se rompen
 export const CATALOGO: Skill[] = [
   {
     id: 'feelink-piel-por-dentro', slug: 'feelink-piel-por-dentro', nombre: 'Feel Ink: la piel por dentro', soloFeelInk: true, piel: true, formato: 'video',
-    cuando: 'Quieres un video vertical de 15 a 30 segundos que entra a la piel en 3D y explica una sola idea.',
+    cuando: 'Necesitas la escena de 5 a 7 segundos que enseña la piel por dentro en un video con historia, o un explicativo corto de 15 a 30 segundos.',
     texto: `# Feel Ink: la piel por dentro
 
-Produce un video 9:16 de 15 a 30 segundos con un bloque de piel en corte, en 3D. La skill completa, con sus programas de Blender y HyperFrames, vive en mi Mac en ~/.claude/skills/feelink-piel-por-dentro. Este texto es el resumen: con él puedes escribir el guion, no renderizar.
+Produce la escena de un bloque de piel en corte, en 3D y 9:16. Su mejor uso es de 5 a 7 segundos dentro de un video con historia, donde entra el producto. Sola aguanta de 15 a 30 segundos, nunca un minuto: no tiene personaje. La skill completa, con sus programas de Blender y HyperFrames, vive en mi Mac en ~/.claude/skills/feelink-piel-por-dentro. Este texto es el resumen: con él puedes escribir el guion, no renderizar.
 
 ## Pasos
 1. Lee el pedido. Si falta algo, pregunta antes de seguir.
-2. Escribe el guion: golpe visual en los primeros 2 segundos, una sola idea, un giro a la mitad, la oferta dicha dentro de la historia y un cierre que invita.
+2. Escribe el guion: golpe visual en los primeros 2 segundos, una sola idea, un giro a la mitad y un cierre que invita. Sin promociones, precios ni fechas.
 3. Construye la piel en Blender, con luz cálida y una cámara lenta que entra.
-4. Monta en HyperFrames: la voz manda los tiempos, cada acción cae en la palabra que la nombra y la oferta no se vuelve cartel.
+4. Monta en HyperFrames: la voz manda los tiempos, cada acción cae en la palabra que la nombra.
 5. Revisa una hoja con un cuadro por segundo: que todo se lea y nada quede tapado. Exporta el MP4.
 
 ## Reglas de esta pieza

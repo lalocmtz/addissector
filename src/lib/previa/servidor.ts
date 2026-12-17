@@ -4,8 +4,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { arr, obj, pedirJson, str } from '@/lib/ai-json';
 import { fichaMarca } from '@/lib/cerebro/ficha';
 import { cerebroVivo, textoVivo } from '@/lib/cerebro/vivo';
+import { avisosEvergreen, REGLAS_VIDEO, sinPromos } from './historia';
 import { limpiarSvg } from './svg';
-import { encadenar, esFeelInk, nombrePieza, pedidoTexto, ESTRUCTURA_GUION, REGLAS_TEXTO, revisarTextos, TITULOS_CUADRO, tramo, type Bloque, type Cuadro, type Pedido, type Previa } from './tipos';
+import { encadenar, esFeelInk, nombrePieza, pedidoTexto, ARMADO_CORTO, ESTRUCTURA_GUION, REGLAS_TEXTO, revisarTextos, TITULOS_CUADRO, tramo, type Bloque, type Cuadro, type Pedido, type Previa } from './tipos';
 
 export const ESQ_BLOQUES = arr(obj({
   desde: { type: 'number' }, hasta: { type: 'number' }, funcion: str('hook, problema, mecanismo, prueba, beneficio, oferta…'),
@@ -32,12 +33,14 @@ function armarCuadros(d: Dibujo[], bloques: Bloque[], piel: boolean): Cuadro[] {
   return titulos.map((titulo, i) => { const b = bloques[Number(d[i]?.bloque) - 1] ?? bloques[en[i]]; return { titulo, texto: String(d[i]?.texto ?? '').slice(0, 70), se_ve: String(d[i]?.se_ve ?? b?.se_ve ?? '').slice(0, 220), segundos: b ? tramo(b) : '', svg: limpiarSvg(d[i]?.svg, `d${i}-`) }; });
 }
 
-export async function contextoMarca(sb: SupabaseClient, userId: string, brandId: string) {
+/** `evergreen` = para video: sin el campo de oferta ni las frases de la ficha y del cerebro que empujan a decir precio o temporada. */
+export async function contextoMarca(sb: SupabaseClient, userId: string, brandId: string, evergreen = false) {
   const [{ data: marca }, ficha, vivo] = await Promise.all([
-    sb.from('brands').select('name').eq('id', brandId).maybeSingle(), fichaMarca(sb, userId, brandId),
+    sb.from('brands').select('name').eq('id', brandId).maybeSingle(), fichaMarca(sb, userId, brandId, evergreen ? ['oferta'] : []),
     cerebroVivo(sb, userId, brandId).then((v) => textoVivo({ ...v, funciona: v.funciona.slice(0, 10), evitar: v.evitar.slice(0, 8), referencias: v.referencias.slice(0, 3) })).catch(() => ''),
   ]);
-  return { marca: String(marca?.name ?? ''), ficha: ficha?.slice(0, 24_000) ?? '(sin ficha: marca con [CONFIRMAR] todo dato del producto)', vivo: vivo.slice(0, 7000) };
+  const limpio = (t: string) => (evergreen ? sinPromos(t) : t);
+  return { marca: String(marca?.name ?? ''), ficha: (ficha && limpio(ficha).slice(0, 24_000)) || '(sin ficha: marca con [CONFIRMAR] todo dato del producto)', vivo: limpio(vivo).slice(0, 7000) };
 }
 
 const estiloDibujo = (piel: boolean, estilo: string) => piel
@@ -45,7 +48,7 @@ const estiloDibujo = (piel: boolean, estilo: string) => piel
   : `Estilo de los dibujos: ${estilo}`;
 
 export async function escribirPrevia(sb: SupabaseClient, userId: string, brandId: string, o: { pedido: Pedido; skill: { nombre: string; texto: string }; piel: boolean }): Promise<Previa> {
-  const { pedido: p, piel } = o, c = await contextoMarca(sb, userId, brandId);
+  const { pedido: p, piel } = o, c = await contextoMarca(sb, userId, brandId, piel);
   const r = await pedirJson<{ bloques: Bloque[]; cuadros: Dibujo[] }>({
     system: `Eres guionista de anuncios de respuesta directa en español de México y también dibujas el storyboard. Escribes la pieza TERMINADA: cada línea exacta, lista para producir.
 
@@ -53,17 +56,18 @@ GUION
 - Una sola idea.
 - Máximo 3 palabras habladas por segundo. Frases cortas, como habla la gente, sin frases de agencia.
 - Los bloques van seguidos, sin huecos, y terminan en la duración pedida.
-${ESTRUCTURA_GUION}
+${piel ? ARMADO_CORTO : ESTRUCTURA_GUION}
 - Usa lo que ya le funcionó a la marca y evita lo que perdió dinero.
-${REGLAS_TEXTO}
+${piel ? REGLAS_VIDEO : REGLAS_TEXTO}
 
 ${DIBUJANTE}`,
-    contenido: [{ type: 'text', text: `MARCA: ${c.marca}\n\nFICHA:\n${c.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${c.vivo || '(nada todavía)'}\n\nSKILL QUE LA VA A PRODUCIR: ${o.skill.nombre}\n${o.skill.texto.slice(0, 5000)}\n\nPEDIDO (manda sobre todo lo anterior):\n${pedidoTexto(p)}\n\nEscribe el guion de ${p.duracion} segundos y dibuja los 4 cuadros: ${TITULOS_CUADRO[piel ? 'piel' : 'historia'].join(', ')}.\n${estiloDibujo(piel, 'el que pide la skill')}` }],
+    contenido: [{ type: 'text', text: `MARCA: ${c.marca}\n\nFICHA:\n${c.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${c.vivo || '(nada todavía)'}\n\nSKILL QUE LA VA A PRODUCIR: ${o.skill.nombre}\n${o.skill.texto.slice(0, 5000)}\n\nPEDIDO (manda sobre todo lo anterior):\n${pedidoTexto(piel ? { ...p, oferta: '' } : p)}\n\nEscribe el guion de ${p.duracion} segundos y dibuja los 4 cuadros: ${TITULOS_CUADRO[piel ? 'piel' : 'historia'].join(', ')}.\n${estiloDibujo(piel, 'el que pide la skill')}` }],
     nombre: 'entregar_previa', descripcion: 'Entrega el guion por segundos y los 4 dibujos.', esquema: obj({ bloques: ESQ_BLOQUES, cuadros: ESQ_CUADROS }), maxTokens: 14_000,
   });
   const bloques = encadenar(r.bloques ?? [], p.duracion);
   if (bloques.length < 2) throw new Error('El guion salió vacío. Vuelve a intentarlo.');
-  return terminar(p, bloques, armarCuadros(r.cuadros ?? [], bloques, piel), c.marca);
+  const previa = terminar(p, bloques, armarCuadros(r.cuadros ?? [], bloques, piel), c.marca);
+  return piel ? { ...previa, avisos: [...previa.avisos, ...avisosEvergreen(bloques.flatMap((b) => [b.voz, b.texto]))] } : previa;
 }
 
 /** Solo los dibujos, cuando el guion ya existe (las variantes del multiplicador). */

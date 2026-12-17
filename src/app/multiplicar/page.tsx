@@ -12,7 +12,7 @@ import EstiloMini from '@/components/EstiloMini';
 import Storyboard, { Guion } from '@/components/Storyboard';
 import { Aviso, CAMPO, Cargando, fecha, n0, Panel, pedir, PRIMARIO, SECUNDARIO, Segmento, useCarga, Vacio } from '@/components/cerebro-ui';
 import { copiarGrupo, copiarVariante, costoLote, ESTILOS, ESTRUCTURAS, METAS, nombreVariante, PAQUETES, repartoInicial, TOPE, topeDe, type Estilo, type EstiloId, type EstructuraId, type Lote, type Meta, type Variante } from '@/lib/multiplicar/tipos';
-import { DATOS_FEEL_INK, esFeelInk } from '@/lib/previa/tipos';
+import { DATOS_FEEL_INK } from '@/lib/previa/tipos';
 import { useMe } from '@/lib/use-me';
 
 interface Fuente { id: string; nombre: string; formato: string; tipo: 'nuestro' | 'referencia'; veredicto: string | null; gasto: number | null; roas: number | null; duracion: number | null; video: string | null; imagen: string | null }
@@ -64,15 +64,14 @@ function Contador({ e, n, mover }: { e: Estilo; n: number; mover: (d: number) =>
   );
 }
 
-function Nuevo({ brandId, marca, inicial, onLote }: { brandId: string; marca: string; inicial: string; onLote: (id: string) => void }) {
+function Nuevo({ brandId, inicial, onLote }: { brandId: string; inicial: string; onLote: (id: string) => void }) {
   const { data, error, cargando } = useCarga<{ fuentes: Fuente[] }>(`/api/skills?brand=${brandId}`);
-  const fi = esFeelInk(marca);
   const [modo, setModo] = useState<'video' | 'cero'>('video');
   const [video, setVideo] = useState(inicial);
   const [busca, setBusca] = useState('');
   const [historia, setHistoria] = useState('');
   const [estructura, setEstructura] = useState<EstructuraId>('libre');
-  const [repartos, setRepartos] = useState<Record<'video' | 'cero', Reparto>>(() => ({ video: repartoInicial(fi), cero: { ...CEROS, caricatura: 2, monito: 2 } }));
+  const [repartos, setRepartos] = useState<Record<'video' | 'cero', Reparto>>(() => ({ video: repartoInicial(), cero: { ...CEROS, caricatura: 2, monito: 2 } }));
   const [metaPropia, setMeta] = useState<'venta' | 'viral'>('venta');
   const [nota, setNota] = useState('');
   const [paso, setPaso] = useState<string | null>(null);
@@ -81,7 +80,7 @@ function Nuevo({ brandId, marca, inicial, onLote }: { brandId: string; marca: st
   if (cargando) return <Cargando />;
   if (error || !data) return <Aviso>{error ?? 'No pude cargar tus videos.'}</Aviso>;
 
-  const cero = modo === 'cero', reparto = repartos[modo], estilos = ESTILOS.filter((e) => (!e.soloFeelInk || fi) && (!cero || e.tipo !== 'cambio'));
+  const cero = modo === 'cero', reparto = repartos[modo], estilos = ESTILOS.filter((e) => !e.retirado && (!cero || e.tipo !== 'cambio'));
   const videos = data.fuentes.filter((f) => f.formato === 'video');
   const vistos = videos.filter((f) => f.nombre.toLowerCase().includes(busca.trim().toLowerCase()));
   const elegido = cero ? undefined : videos.find((f) => f.id === video);
@@ -91,7 +90,7 @@ function Nuevo({ brandId, marca, inicial, onLote }: { brandId: string; marca: st
   const cuerpo = { brandId, ...(cero ? { historia, estructura } : { creativeId: video }), reparto: Object.fromEntries(estilos.map((e) => [e.id, reparto[e.id]])), meta, nota }, clave = JSON.stringify(cuerpo);
   const poner = (r: Reparto) => setRepartos({ ...repartos, [modo]: r });
   const mover = (e: Estilo, d: number) => poner({ ...reparto, [e.id]: Math.max(0, Math.min(topeDe(e), reparto[e.id] + d)) });
-  const paquete = (r: Partial<Reparto>) => ({ ...CEROS, ...Object.fromEntries(Object.entries(r).map(([id, n]) => [!fi && id === 'piel' ? 'papel' : id, n])) }) as Reparto;
+  const paquete = (r: Partial<Reparto>) => ({ ...CEROS, ...Object.fromEntries(Object.entries(r)) }) as Reparto;
 
   const generar = async () => {
     setAviso(null);
@@ -112,7 +111,7 @@ function Nuevo({ brandId, marca, inicial, onLote }: { brandId: string; marca: st
         {cero ? (
           <Panel titulo="1. La historia" pista="Cuéntala como te salga. Claude la aterriza con lo que sabe de la marca.">
             <label className="block text-xs text-ink-3">De qué quieres los videos<textarea rows={6} className={`${CAMPO} mt-1`} value={historia} onChange={(e) => setHistoria(e.target.value)} placeholder="Un güey se tatúa el nombre de su novia a las dos semanas de conocerla" /></label>
-            <fieldset className="mt-4"><legend className="text-xs text-ink-3">Cómo se cuenta</legend>
+            <fieldset className="mt-4"><legend className="text-xs text-ink-3">Por dónde se entra</legend>
               <div className="mt-1.5 space-y-1">
                 {ESTRUCTURAS.map((x) => (
                   <button key={x.id} aria-pressed={estructura === x.id} onClick={() => setEstructura(x.id)} className={`block w-full rounded-lg border px-3 py-2 text-left ${estructura === x.id ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2'}`}><span className="block text-sm font-medium text-ink">{x.nombre}</span><span className="block text-xs text-ink-3">{x.escribir}</span></button>
@@ -246,7 +245,7 @@ function Detalle({ brandId, id, onVolver }: { brandId: string; id: string; onVol
       <Panel titulo={lote.historia ?? lote.origen} pista={`${numeros(lote)} · ${METAS[lote.meta].nombre} · Tanda ${lote.tanda}`}>
         <div className="grid gap-4 text-sm sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="space-y-2"><p className="max-w-prose font-medium text-ink">{lote.receta.mecanismo}</p><p className="max-w-prose text-xs leading-relaxed text-ink-2">{lote.receta.porque}</p></div>
-          {(lote.receta.jugadas?.length ?? 0) > 0 && <div className="order-last text-xs text-ink-2 sm:col-span-2"><p className="text-ink-4">La idea en jugadas: todos los formatos las cuentan en este orden, cada uno a su manera</p><ol className="mt-1 list-decimal space-y-1 pl-4">{lote.receta.jugadas!.map((x) => <li key={x}>{x}</li>)}</ol></div>}
+          {(lote.receta.jugadas?.length ?? 0) > 0 && <div className="order-last text-xs text-ink-2 sm:col-span-2"><p className="text-ink-4">El camino: todos los videos lo cuentan en este orden, cada uno a su manera</p><ol className="mt-1 list-decimal space-y-1 pl-4">{lote.receta.jugadas!.map((x) => <li key={x}>{x}</li>)}</ol></div>}
           <div className="text-xs text-ink-2"><p className="text-ink-4">Lo que no se toca</p><ul className="mt-1 list-disc space-y-1 pl-4">{lote.receta.conservar.map((x) => <li key={x}>{x}</li>)}</ul></div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
@@ -286,7 +285,7 @@ function Contenido() {
         {!activeBrandId ? <Cargando /> : id ? <Detalle key={id} brandId={activeBrandId} id={id} onVolver={() => router.push('/multiplicar')} /> : (
           <div className="space-y-5">
             <div><h1 className="font-[family-name:var(--font-serif)] text-lg font-bold tracking-tight">Multiplicar</h1><p className="mt-1 max-w-prose text-sm text-ink-3">De un video que funcionó, o de una historia tuya, muchas piezas distintas: guion completo, storyboard y el prompt para producirlas.</p></div>
-            <Nuevo key={activeBrandId} brandId={activeBrandId} marca={activeBrand?.name ?? ''} inicial={q.get('video') ?? ''} onLote={(x) => router.push(`/multiplicar?id=${x}`)} />
+            <Nuevo key={activeBrandId} brandId={activeBrandId} inicial={q.get('video') ?? ''} onLote={(x) => router.push(`/multiplicar?id=${x}`)} />
             {lotes.error && <Aviso>{lotes.error}</Aviso>}
             {(lotes.data?.lotes.length ?? 0) > 0 && (
               <Panel titulo="Lotes anteriores"><ul className="divide-y divide-line">{lotes.data!.lotes.map((l) => <li key={l.id}><button onClick={() => router.push(`/multiplicar?id=${l.id}`)} className="flex w-full items-baseline justify-between gap-4 py-2.5 text-left hover:text-accent"><span className="min-w-0 truncate text-sm text-ink">{l.origen}</span><span className="shrink-0 text-xs text-ink-4">{l.total} variantes · Tanda {l.tanda} · {fecha(l.creado)}</span></button></li>)}</ul></Panel>

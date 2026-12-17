@@ -45,7 +45,7 @@ function Formulario({ s, brandId, marca, personas, inicial }: { s: Skill; brandI
         <datalist id={`avatares-${s.id}`}>{personas.map((x) => <option key={x} value={x} />)}</datalist>
         {campo('idea', 'Una sola idea', 'Qué se lleva quien lo ve', { largo: true })}
         {campo('beneficio', 'Beneficio', 'Opcional', { largo: true })}
-        {campo('oferta', 'Oferta vigente', 'Tal como se puede decir hoy', { largo: true })}
+        {!piel && campo('oferta', 'Oferta vigente', 'Tal como se puede decir hoy', { largo: true })}
         {piel && (
           <fieldset className="grid gap-3 rounded-lg border border-warn/30 bg-warn-soft p-3 sm:col-span-2 sm:grid-cols-2">
             <legend className="px-1 text-xs font-medium text-warn">Lo que hace en la piel: así lo escribiste, cámbialo si hace falta</legend>

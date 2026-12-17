@@ -20,7 +20,7 @@ export const CONCIENCIAS = AWARENESS_STAGES;
 export const FORMATOS = [
   { id: 'MECH', label: 'Animación de mecanismo' }, { id: 'CARTOON', label: 'Caricatura' }, { id: 'MONITO', label: 'Monito de palitos' }, { id: 'CHAT', label: 'Conversación' }, { id: 'PIZARRON', label: 'Pizarrón' }, { id: 'PAPEL', label: 'Recortes de papel' }, { id: 'PIXEL', label: 'Videojuego retro' }, { id: 'EXAGERADO', label: 'El problema hecho cuerpo' }, { id: 'FOCO', label: 'Escenario oscuro' }, { id: 'NEON', label: 'Líneas de neón' }, { id: 'LOWPOLY', label: 'Mundo 3D de bloques' }, { id: 'NOCOMPRES', label: 'No compres esto' }, { id: 'VIDEO', label: 'Video' }, { id: 'UGC', label: 'UGC' }, { id: 'STATIC', label: 'Estático' },
 ];
-export const TITULOS_CUADRO = { piel: ['Hook', 'Piel por dentro', 'Beneficio', 'Oferta'], historia: ['Hook', 'Historia', 'Beneficio', 'Oferta'] } as const;
+export const TITULOS_CUADRO = { piel: ['Hook', 'Piel por dentro', 'Beneficio', 'Cierre'], historia: ['Hook', 'Historia', 'Beneficio', 'Cierre'] } as const;
 
 /** Lo que Eduardo escribió sobre su tinta (17-dic-2026). Sale ya puesto en el pedido y se puede cambiar. */
 export const DATOS_FEEL_INK = {
@@ -47,7 +47,7 @@ export function faltantes(p: Pedido, piel: boolean): string[] {
   if (!p.hook) f.push('el hook');
   if (!p.avatar) f.push('a quién le habla');
   if (!p.idea) f.push('la idea');
-  if (!p.oferta) f.push('la oferta');
+  if (!piel && !p.oferta) f.push('la oferta');
   if (piel && !p.capa) f.push('en qué capa de la piel se queda');
   if (piel && !p.dura) f.push('cuánto dura');
   if (piel && (p.duracion < 15 || p.duracion > 30)) f.push('una duración de 15 a 30 segundos');
@@ -82,13 +82,16 @@ export const REGLAS_TEXTO = `- Nunca nombres Shark Tank ni a sus participantes, 
 - Si el tema es el miedo a la tinta, contesta de frente con la sección de miedos de la ficha: qué es, de dónde sale y qué pasa con la piel. Nunca digas que la alergia es nula ni que la piel "no lo rechaza".
 - Precios y ofertas: solo los de la ficha o los del pedido. "Por tiempo limitado" solo con fecha de cierre real.`;
 
-/** Cómo se arma todo guion. El lugar de la oferta sale de los números de la cuenta (17-dic-2026, pocos casos: se revisa). */
-export const ESTRUCTURA_GUION = `CÓMO SE ARMA
+/** El armado de un guion corto. Los de 1 minuto usan `estructuraHistoria`. */
+export const ARMADO_CORTO = `CÓMO SE ARMA
 1. GOLPE (0 a 2 s). Desde el cuadro 0 ya está pasando algo físico: se despega, cae, se rompe, se revela, alguien reacciona. Nadie saluda ni presenta. Imagen, voz y texto dicen la misma idea, y se entiende sin sonido. De 5 a 10 palabras.
 2. TEMA. Se explica una sola cosa que valga la pena saber aunque nadie compre. Cada bloque se une al anterior con "pero" o "por eso"; si se une con "y luego", sobra.
 3. SEGUNDO GOLPE (entre el 40% y el 55%). Un giro corto que vuelve a abrir la curiosidad: "pero lo mejor no es eso".
 4. PAGO (antes del 75%). Se cumple lo que prometió el golpe y se ve en pantalla, aterrizado en lo que quien mira quiere para su vida.
-5. CIERRE. Una sola acción, en el mismo tono del video. Si es anuncio, dice qué hacer con todas sus letras: "dale clic aquí abajo y elige el tuyo". Si el pedido trae el cierre, usa ese.
+5. CIERRE. Una sola acción, en el mismo tono del video. Si es anuncio, dice qué hacer con todas sus letras: "dale clic aquí abajo y elige el tuyo". Si el pedido trae el cierre, usa ese.`;
+
+/** Guiones cortos que sí llevan oferta: /guiones y las skills. El lugar de la oferta sale de los números de la cuenta (17-dic-2026, pocos casos: se revisa). */
+export const ESTRUCTURA_GUION = `${ARMADO_CORTO}
 
 LA OFERTA Y EL CIERRE
 - Si es anuncio, la oferta va DENTRO de la historia, en una frase con su número, como solución a una duda real ("y si no te decides por uno, te llevas cuatro y pagas tres"). De preferencia antes del segundo 20. Nunca aparece por primera vez en el último bloque.

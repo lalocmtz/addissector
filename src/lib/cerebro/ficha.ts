@@ -27,10 +27,10 @@ export async function fichaCruda(sb: SupabaseClient, userId: string, brandId: st
   return f ? { id: f.id as string, data: (f.data ?? {}) as Record<string, unknown> } : null;
 }
 
-export async function fichaMarca(sb: SupabaseClient, userId: string, brandId: string): Promise<string | null> {
+export async function fichaMarca(sb: SupabaseClient, userId: string, brandId: string, sin: string[] = []): Promise<string | null> {
   const f = await fichaCruda(sb, userId, brandId).catch(() => null);
   if (!f) return null;
-  const partes = CAMPOS_FICHA.map(([k, titulo, max]) => {
+  const partes = CAMPOS_FICHA.filter(([k]) => !sin.includes(k)).map(([k, titulo, max]) => {
     const t = String(f.data[k] ?? '').trim();
     return t ? `## ${titulo}\n${t.length > max ? `${t.slice(0, max)} […]` : t}` : null;
   }).filter(Boolean);

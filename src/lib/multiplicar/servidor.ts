@@ -6,8 +6,9 @@ import { arr, enumDe, obj, pedirJson, str, strs } from '@/lib/ai-json';
 import { slug } from '@/lib/batch';
 import { CONCIENCIA } from '@/lib/cerebro/guion-tipos';
 import { contextoMarca, ESQ_BLOQUES, siguienteTanda } from '@/lib/previa/servidor';
-import { encadenar, ESTRUCTURA_GUION, REGLAS_TEXTO, revisarTextos, SIN_COSTO, type Bloque } from '@/lib/previa/tipos';
-import { esPieza, estilo, ESTILOS, ESTRUCTURAS, guionParaEstudio, METAS, TOPE, topeDe, type EstiloId, type Lote, type Meta, type Plan, type Receta, type Variante } from './tipos';
+import { avisosEvergreen, cierreDeVideo, ESCENA_PIEL, estructuraHistoria, EVERGREEN, fallasHistoria, MIN_ESCENAS, MOMENTOS, PALABRAS, REGLAS_VIDEO } from '@/lib/previa/historia';
+import { ARMADO_CORTO, encadenar, esFeelInk, revisarTextos, SIN_COSTO, type Bloque } from '@/lib/previa/tipos';
+import { esHistoria, esPieza, estilo, ESTILOS, ESTRUCTURAS, guionParaEstudio, METAS, TOPE, topeDe, type EstiloId, type Lote, type Meta, type Plan, type Receta, type Variante } from './tipos';
 
 export const COL = 'multiplicar', COL_V = 'multiplicar_var';
 const ahora = () => new Date().toISOString();
@@ -38,11 +39,10 @@ function originalTexto(c: Creativo): string {
   return `${c.ad_name || c.name} · ${Math.round(Number(c.duration) || 0)} s · ${c.source === 'referencia' ? 'DE OTRA CUENTA, sin números' : `NUESTRO · gasto $${v?.gasto ?? '—'} · ROAS ${v?.roas ?? '—'} · veredicto ${c.veredicto ?? '—'}`}\n\nLO QUE DICE:\n${(c.transcript ?? '(sin voz)').slice(0, 6000)}\n\nSU DESARME:\n${JSON.stringify(desarme).slice(0, 12_000)}`;
 }
 
-/** La regla que sostiene todo: una idea, las mismas jugadas, contadas como cada formato sabe contar. */
+/** La regla que sostiene todo: una idea, el mismo camino, contado como cada formato sabe contar. */
 const TRADUCIR = `CÓMO UNA IDEA SE VUELVE VARIAS
-- La idea tiene dos partes. Lo FIJO: el mecanismo y las jugadas, en su orden. Lo que CAMBIA: quién la cuenta, dónde pasa, cómo se ve cada jugada, cuánto dura y con qué palabras.
-- Traducir no es poner el mismo guion con otro dibujo. Pregunta por cada jugada: en este formato, ¿qué se ve para que se entienda sin explicarlo? El problema y el cambio se enseñan como escena, no como frase.
-- Cada formato pide su largo. Si hay más tiempo, la jugada gana un porqué, un ejemplo o un paso intermedio; nunca relleno. Si hay menos, se queda la imagen y se van las palabras.
+- La idea tiene dos partes. Lo FIJO: el mecanismo y los momentos de la historia, en su orden. Lo que CAMBIA: a quién le pasa, dónde, cómo se ve cada momento y con qué palabras.
+- Traducir no es poner el mismo guion con otro dibujo. Pregunta por cada momento: en este formato, ¿qué se ve para que se entienda sin explicarlo? El problema y el cambio se enseñan como escena, no como frase.
 - El producto entra cuando quien mira ya quiere la solución, no antes.
 - Prueba final: si tapas el estilo, todos cuentan la misma idea. Si tapas la idea, no parecen el mismo video.`;
 
@@ -53,14 +53,14 @@ async function preparar(sb: SupabaseClient, userId: string, brandId: string, o: 
   if (o.creativeId && !c?.analysis) throw new Error('Ese video todavía no está analizado.');
   if (c?.type === 'image') throw new Error('Elige un video: esto todavía no trabaja con estáticos.');
   if (!c && o.historia.length < 8) throw new Error('Cuenta de qué quieres los videos.');
-  const pedidos = ESTILOS.map((e) => ({ e, n: !c && e.tipo === 'cambio' ? 0 : Math.max(0, Math.min(topeDe(e), Math.round(Number(o.reparto[e.id]) || 0))) })).filter((x) => x.n);
+  const pedidos = ESTILOS.map((e) => ({ e, n: e.retirado || (!c && e.tipo === 'cambio') ? 0 : Math.max(0, Math.min(topeDe(e), Math.round(Number(o.reparto[e.id]) || 0))) })).filter((x) => x.n);
   const total = pedidos.reduce((s, x) => s + x.n, 0);
   if (!total) throw new Error('Elige al menos un estilo.');
   if (total > TOPE) throw new Error(`Son ${total} variantes: el máximo por lote es ${TOPE}.`);
   // Un video ajeno nunca se trata como propio, aunque la pantalla mande otra cosa.
   const meta: Meta = c?.source === 'referencia' ? 'adaptar' : o.meta === 'adaptar' ? 'venta' : o.meta;
   const estructura = ESTRUCTURAS.find((x) => x.id === o.estructura) ?? ESTRUCTURAS[0];
-  const origen = c ? `VIDEO ORIGINAL:\n${originalTexto(c)}` : `LA HISTORIA QUE QUIERE (no hay video original):\n${o.historia}\n\nESTRUCTURA: ${estructura.nombre}. ${estructura.escribir}`;
+  const origen = c ? `VIDEO ORIGINAL:\n${originalTexto(c)}` : `LA HISTORIA QUE QUIERE (no hay video original):\n${o.historia}\n\nPOR DÓNDE SE ENTRA: ${estructura.nombre}. ${estructura.escribir} Los momentos de la historia no cambian.`;
   return { c, pedidos, total, meta, estructura, origen };
 }
 const lista = (pedidos: { e: { id: string; nombre: string; escribir: string; traduce: string; dura: [number, number] }; n: number }[]) => pedidos.map(({ e, n }) => `- ${n} de "${e.id}" (${e.nombre}, ${e.dura[0]} a ${e.dura[1]} s): ${e.escribir} La misma idea aquí: ${e.traduce}`).join('\n');
@@ -68,32 +68,34 @@ const lista = (pedidos: { e: { id: string; nombre: string; escribir: string; tra
 export async function crearLote(sb: SupabaseClient, userId: string, brandId: string, o: Entrada): Promise<{ lote: Lote; variantes: Variante[] }> {
   const { c, pedidos, meta, estructura, origen } = await preparar(sb, userId, brandId, o);
   const [m, tanda, { data: personas }, { data: angulos }] = await Promise.all([
-    contextoMarca(sb, userId, brandId), siguienteTanda(sb, userId, brandId),
+    contextoMarca(sb, userId, brandId, true), siguienteTanda(sb, userId, brandId),
     sb.from('personas').select('name,description,objections').eq('brand_id', brandId).eq('user_id', userId).eq('review_status', 'accepted').limit(10),
     sb.from('angles').select('code,name').eq('brand_id', brandId).eq('user_id', userId).limit(30),
   ]);
   const system = `Eres director creativo de anuncios en México. ${c ? 'Recibes un video que funcionó y planeas cómo multiplicarlo sin perder lo que lo hizo funcionar.' : 'Recibes una historia o un tema y planeas videos muy distintos para contarlo.'}
 
-1. RECETA: ${c ? 'di por qué funcionó con lo que se ve en el video y en sus números. El "mecanismo" es la lógica que sostiene la historia, en una frase que sirva en cualquier estilo. Ejemplo: "todo en la vida se prueba antes de comprometerse, menos esto".' : 'en "porque" di por qué esta historia le puede importar a los avatares, con lo que sabe el cerebro. El "mecanismo" es la idea central en una frase que sirva en cualquier estilo. "conservar" es lo que todos los videos deben respetar. "frases" son 1 a 4 formas cortas de decir la idea.'} "jugadas" son los 4 a 6 pasos que hace la historia en la cabeza de quien la ve, en orden y sin mencionar ningún formato. Ejemplo: "1. Duda que obliga a quedarse. 2. El problema se ve. 3. Por qué pasa. 4. El cambio a la vista. 5. Lo que ganas en tu vida, con la oferta dicha de paso. 6. Cierre que invita".
-2. PLANES: exactamente las cantidades pedidas por estilo. Cada plan es la MISMA idea, con las mismas jugadas, traducida a ese formato. Si un formato lleva varios, cada uno cambia además la situación, el avatar o la objeción. Si dos planes se pueden intercambiar, cambia uno. Excepción: en los estilos que cambian una sola pieza del original, el plan dice solo esa pieza.
+1. RECETA: ${c ? 'di por qué funcionó con lo que se ve en el video y en sus números. El "mecanismo" es la lógica que sostiene la historia, en una frase que sirva en cualquier estilo. Ejemplo: "todo en la vida se prueba antes de comprometerse, menos esto".' : 'en "porque" di por qué esta historia le puede importar a los avatares, con lo que sabe el cerebro. El "mecanismo" es la idea central en una frase que sirva en cualquier estilo. "conservar" es lo que todos los videos deben respetar. "frases" son 1 a 4 formas cortas de decir la idea.'} "jugadas" es el camino de una persona, no los pasos del producto: una frase por momento, sin mencionar ningún formato, en este orden: ${MOMENTOS.map((x) => `${x.id} (${x.que})`).join('; ')}.
+2. PLANES: exactamente las cantidades pedidas por estilo. Cada plan es la MISMA idea, con el mismo camino, traducida a ese formato. Si un formato lleva varios, cada uno cambia además la situación, el avatar o la objeción. Si dos planes se pueden intercambiar, cambia uno. Excepción: en los estilos que cambian una sola pieza del original, el plan dice solo esa pieza.
 3. Antes de decidir, piensa en qué estilo el mecanismo se vuelve más visual y más fácil de contarle a un amigo.
 - ${c ? 'Los números dicen qué tanto funcionó el original. No prometas que las variantes van a funcionar.' : 'No prometas resultados. Si la historia necesita un dato que no está en la ficha, no lo inventes.'}
 - "angulo": un código de la lista, o uno nuevo de 4 a 12 letras mayúsculas. "hook": la etiqueta corta del hook para el nombre, de 1 a 2 palabras.
 - "avatar": uno de la lista, siempre adulto, con su situación en pocas palabras.
+- "historia": en los estilos de 1 minuto, contesta en frases cortas: quién es y qué quiere desde hace tiempo; qué miedo se lo impide; los 2 o 3 intentos y cómo falla cada uno, cada vez peor; qué le da vergüenza y frente a quién; cómo se entera del producto; cuándo cree que falló otra vez; qué hace al final que antes no se atrevía, y quién lo vio al principio y reacciona distinto. Léela sin nombrar el producto: si no da curiosidad saber cómo termina, cámbiala. En los demás estilos va vacía.
+- Si el original trae oferta, precio o fecha, no es parte de lo que se conserva.
 
 ${TRADUCIR}
 
 REGLAS
-${REGLAS_TEXTO}`;
+${REGLAS_VIDEO}`;
   const base = `MARCA: ${m.marca}\n\nFICHA:\n${m.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${m.vivo || '(nada todavía)'}\n\nAVATARES:\n${(personas ?? []).map((p) => `- ${p.name}${p.objections ? ` · objeta: ${String(p.objections).slice(0, 160)}` : ''}`).join('\n') || '(sin avatares)'}\n\nÁNGULOS:\n${(angulos ?? []).map((a) => `- ${a.code}: ${a.name}`).join('\n') || '(sin ángulos)'}\n\nPARA QUÉ ES: ${METAS[meta].escribir}\n${o.nota ? `INDICACIÓN DE QUIEN LO PIDE: ${o.nota}\n` : ''}`;
   type PlanCrudo = Plan & { estilo: string };
   const planear = (grupo: typeof pedidos, receta?: Receta) => {
     const n = grupo.reduce((s, x) => s + x.n, 0);
-    const planes = arr(obj({ estilo: enumDe(grupo.map((x) => x.e.id)), titulo: str('Nombre corto.'), angulo: str(), conciencia: enumDe(Object.keys(CONCIENCIA)), avatar: str(), hook: str(), idea: str('Cómo se cuenta la idea en este formato, en 1 o 2 frases.'), cambia: str(c ? 'Qué prueba esta variante contra el original.' : 'Qué la hace distinta de las demás.') }), n, n);
+    const planes = arr(obj({ estilo: enumDe(grupo.map((x) => x.e.id)), titulo: str('Nombre corto.'), angulo: str(), conciencia: enumDe(Object.keys(CONCIENCIA)), avatar: str(), hook: str(), idea: str('Cómo se cuenta la idea en este formato, en 1 o 2 frases.'), cambia: str(c ? 'Qué prueba esta variante contra el original.' : 'Qué la hace distinta de las demás.'), historia: str('Lo que vive el personaje, de la peor escena al final. Vacío en los estilos que no son de 1 minuto.') }), n, n);
     return pedirJson<{ receta?: Receta; planes: PlanCrudo[] }>({
       system, contenido: [{ type: 'text', text: `${base}\nCANTIDADES:\n${lista(grupo)}\n\n${receta ? `LA RECETA YA ESTÁ DECIDIDA:\n${JSON.stringify(receta)}\n\n` : ''}${origen}` }],
-      nombre: 'entregar_planes', descripcion: 'Entrega la receta y los planes.', maxTokens: 2500 + n * 420,
-      esquema: obj(receta ? { planes } : { receta: obj({ porque: str('2 o 3 frases.'), mecanismo: str(), jugadas: strs('Una frase corta por jugada.', 4, 6), conservar: strs('Lo que no se toca.', 2, 5), frases: strs('Frases que cargan la idea; si hay original, textuales.', 1, 4) }), planes }),
+      nombre: 'entregar_planes', descripcion: 'Entrega la receta y los planes.', maxTokens: 2500 + n * 800,
+      esquema: obj(receta ? { planes } : { receta: obj({ porque: str('2 o 3 frases.'), mecanismo: str(), jugadas: strs('Una frase corta por momento, en orden.', MOMENTOS.length, MOMENTOS.length), conservar: strs('Lo que no se toca.', 2, 5), frases: strs('Frases que cargan la idea; si hay original, textuales.', 1, 4) }), planes }),
     });
   };
   // En lotes grandes la receta sale con el primer grupo y los demás se planean a la vez: en una sola llamada no cabe en el tiempo del servidor.
@@ -115,20 +117,20 @@ ${REGLAS_TEXTO}`;
   return { lote, variantes };
 }
 
-interface Escrita { n: number; duracion: number; bloques: Bloque[]; hooks: string[]; oferta: string; cta: string; necesitas: string[] }
+interface Escrita { n: number; duracion: number; bloques: Bloque[]; hooks: string[]; cta: string; necesitas: string[] }
 /** Escribe las que faltan de un estilo, por tandas que caben en el tiempo del servidor: se llama hasta que no falte ninguna. */
 export async function escribirEstilo(sb: SupabaseClient, userId: string, lote: Lote, id: EstiloId): Promise<Variante[]> {
   const e = estilo(id);
   if (!e) throw new Error('Ese estilo no existe.');
-  const pieza = esPieza(id), [corto, largo] = e.dura;
+  const pieza = esPieza(id), historia = esHistoria(e), organico = lote.meta === 'viral', [corto, largo] = e.dura;
   const todas = await variantesDe(sb, userId, lote.id);
-  const vs = todas.filter((v) => v.estilo === id && v.estado !== 'lista').slice(0, pieza ? 10 : 5);
+  const vs = todas.filter((v) => v.estilo === id && v.estado !== 'lista').slice(0, pieza ? 10 : historia ? 2 : 5);
   if (!vs.length) return [];
-  const [m, c] = await Promise.all([contextoMarca(sb, userId, lote.brand_id), lote.creative_id ? leerCreativo(sb, userId, lote.brand_id, lote.creative_id) : null]);
+  const [m, c] = await Promise.all([contextoMarca(sb, userId, lote.brand_id, true), lote.creative_id ? leerCreativo(sb, userId, lote.brand_id, lote.creative_id) : null]);
   const otras = todas.filter((v) => !vs.includes(v) && (v.estilo === id || !pieza));
   const estructura = ESTRUCTURAS.find((x) => x.id === lote.estructura);
-  const r = await pedirJson<{ guiones: Escrita[] }>({
-    system: `Eres guionista de anuncios y videos virales en español de México. Escribes cada guion TERMINADO, bloque por bloque, listo para producir en un solo estilo.
+  const armado = pieza ? '' : historia ? `${estructuraHistoria(organico)}${esFeelInk(m.marca) ? `\n\n${ESCENA_PIEL}` : ''}` : `${ARMADO_CORTO}\n\n${EVERGREEN}\n${cierreDeVideo(organico)}`;
+  const system = `Eres guionista de ${historia ? 'historias cortas animadas' : 'anuncios y videos virales'} en español de México. Escribes cada guion TERMINADO, bloque por bloque, listo para producir en un solo estilo.
 
 ESTILO: ${e.nombre}
 ${e.escribir}
@@ -136,48 +138,62 @@ La misma idea aquí: ${e.traduce}
 
 ${TRADUCIR}
 
-${pieza ? '' : `${ESTRUCTURA_GUION}\n\n`}REGLAS
-${pieza ? '' : `- Dura de ${corto} a ${largo} segundos: usa lo que este formato necesite. Recorre todas las jugadas en su orden; "funcion" dice cuál es ("1 duda", "2 problema"). Una jugada puede llevar varios bloques.\n`}- Conserva el mecanismo de la receta. La historia es la del plan${lote.creative_id ? ', no un resumen del original' : ''}.
-${pieza ? `- Escribe SOLO lo que cambia: de 1 a 3 bloques${id === 'cara' ? '. El primero describe a la persona y el lugar; los otros, las líneas que se ajustan' : `, de ${corto} a ${largo} segundos en total`}. El resto del video queda igual y no se repite aquí. "hooks" va vacío.` : '- Cada bloque dura de 2 a 4 segundos y trae algo nuevo que ver y termina en algo que obliga a ver el siguiente.\n- Los 2 "hooks" son inicios distintos que sirven para el mismo cuerpo.'}
+${armado ? `${armado}\n\n` : ''}REGLAS
+${pieza ? '' : historia ? `- "funcion" es el nombre del momento (${MOMENTOS.map((x) => x.id).join(', ')}), en ese orden y sin saltarte ninguno. Un momento puede llevar varias escenas: repite su nombre.\n- Cada bloque es una escena de 3 a 5 segundos. Entre todos suman de ${corto} a ${largo} segundos y de ${PALABRAS[0]} a ${PALABRAS[1]} palabras en "voz". Cuéntalas antes de entregar.\n- Sigue "historia" del plan: es lo que le pasa al personaje.\n` : `- Dura de ${corto} a ${largo} segundos. Cada bloque dura de 2 a 4 segundos, trae algo nuevo que ver y termina en algo que obliga a ver el siguiente.\n`}- Conserva el mecanismo de la receta. La historia es la del plan${lote.creative_id ? ', no un resumen del original' : ''}.
+${pieza ? `- Escribe SOLO lo que cambia: de 1 a 3 bloques${id === 'cara' ? '. El primero describe a la persona y el lugar; los otros, las líneas que se ajustan' : `, de ${corto} a ${largo} segundos en total`}. El resto del video queda igual y no se repite aquí. "hooks" va vacío.${id === 'final' ? `\n- ${cierreDeVideo(organico)}` : ''}` : '- Los 2 "hooks" son golpes distintos que sirven para el mismo cuerpo.'}
 - Debe sonar a video orgánico: como se lo contarías a un amigo, no como comercial.
 - "voz" es la línea exacta. Máximo 3 palabras por segundo. "se_ve" es concreto y se puede animar o editar.
 - El producto entra como solución de la historia, no como corte comercial. El cliente es el héroe.
 - Cuando haga falta probar cómo se ve el producto puesto, escribe TOMA REAL en "se_ve" y ponla en "necesitas". Nunca se dibuja como prueba.
 - Sin testimonios, reseñas ni cifras inventadas. Personajes adultos.
-${REGLAS_TEXTO}`,
-    contenido: [{ type: 'text', text: `MARCA: ${m.marca}\n\nFICHA:\n${m.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${m.vivo || '(nada todavía)'}\n\nPARA QUÉ ES: ${METAS[lote.meta].escribir}\n${lote.nota ? `INDICACIÓN: ${lote.nota}\n` : ''}\nRECETA:\n${JSON.stringify(lote.receta)}\n\n${c ? `VIDEO ORIGINAL (${Math.round(Number(c.duration) || 0)} s):\n${(c.transcript ?? '').slice(0, 6000)}` : `LA HISTORIA:\n${lote.historia}${estructura ? `\nESTRUCTURA: ${estructura.escribir}` : ''}`}\n\nESCRIBE ESTOS ${vs.length} GUIONES:\n${vs.map((v) => `n=${v.n}: ${JSON.stringify(v.plan)}`).join('\n')}\n\nYA EXISTEN (no las repitas):\n${otras.map((v) => `- ${v.plan.titulo}: ${v.plan.idea}`).join('\n') || '(ninguno)'}` }],
-    nombre: 'entregar_guiones', descripcion: 'Entrega los guiones completos.', maxTokens: 3000 + vs.length * (pieza ? 900 : 3000),
-    esquema: obj({ guiones: arr(obj({ n: { type: 'integer' }, duracion: { type: 'number' }, bloques: pieza ? { ...ESQ_BLOQUES, minItems: 1, maxItems: 3 } : { ...ESQ_BLOQUES, maxItems: 18 }, hooks: strs('Inicios alternos: qué se ve y qué se dice.', pieza ? 0 : 2, 2), oferta: str('La frase con la oferta tal como se dice dentro de la historia. Vacío si es orgánico.'), cta: str('El cierre, como invitación. Máximo 8 palabras.'), necesitas: strs('Tomas reales o datos que faltan.', 0, 6) }), vs.length, vs.length) }),
+${REGLAS_VIDEO}`;
+  const pide = `MARCA: ${m.marca}\n\nFICHA:\n${m.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${m.vivo || '(nada todavía)'}\n\nPARA QUÉ ES: ${METAS[lote.meta].escribir}\n${lote.nota ? `INDICACIÓN: ${lote.nota}\n` : ''}\nRECETA:\n${JSON.stringify(lote.receta)}\n\n${c ? `VIDEO ORIGINAL (${Math.round(Number(c.duration) || 0)} s):\n${(c.transcript ?? '').slice(0, 6000)}` : `LA HISTORIA:\n${lote.historia}${estructura ? `\nPOR DÓNDE SE ENTRA: ${estructura.escribir}` : ''}`}\n\nYA EXISTEN (no las repitas):\n${otras.map((v) => `- ${v.plan.titulo}: ${v.plan.idea}`).join('\n') || '(ninguno)'}\n\n`;
+  const pedir = (xs: Variante[], arreglos?: Map<number, { antes: Escrita; fallas: string[] }>) => pedirJson<{ guiones: Escrita[] }>({
+    system, contenido: [{ type: 'text', text: `${pide}ESCRIBE ESTOS ${xs.length} GUIONES:\n${xs.map((v) => { const a = arreglos?.get(v.n); return `n=${v.n}: ${JSON.stringify(v.plan)}${a ? `\nVERSIÓN ANTERIOR: ${JSON.stringify(a.antes)}\nCORRIGE ESTO y conserva lo que ya funciona:\n${a.fallas.map((x) => `- ${x}`).join('\n')}` : ''}`; }).join('\n')}` }],
+    nombre: 'entregar_guiones', descripcion: 'Entrega los guiones completos.', maxTokens: 3000 + xs.length * (pieza ? 900 : historia ? 5000 : 3000),
+    esquema: obj({ guiones: arr(obj({ n: { type: 'integer' }, duracion: { type: 'number' }, bloques: pieza ? { ...ESQ_BLOQUES, minItems: 1, maxItems: 3 } : historia ? { ...ESQ_BLOQUES, minItems: MIN_ESCENAS, maxItems: 20 } : { ...ESQ_BLOQUES, maxItems: 18 }, hooks: strs('Inicios alternos: qué se ve y qué se dice.', pieza ? 0 : 2, 2), cta: str('La frase del cierre, tal como se dice.'), necesitas: strs('Tomas reales o datos que faltan.', 0, 6) }), xs.length, xs.length) }),
   });
-  return Promise.all(vs.map(async (v, i) => {
-    const g = (r.guiones ?? []).find((x) => Number(x.n) === v.n) ?? (r.guiones?.length === vs.length ? r.guiones[i] : undefined);
-    const dur = Math.max(corto, Math.min(largo, Math.round(Number(g?.duracion) || (corto + largo) / 2))), bloques = encadenar(g?.bloques ?? [], dur);
+  const tiempos = (g?: Escrita) => { const dur = Math.max(corto, Math.min(largo, Math.round(Number(g?.duracion) || (corto + largo) / 2))); return { dur, bloques: encadenar(g?.bloques ?? [], dur) }; };
+  const deCada = (r: { guiones: Escrita[] }, xs: Variante[]) => new Map(xs.map((v, i) => [v.n, (r.guiones ?? []).find((x) => Number(x.n) === v.n) ?? (r.guiones?.length === xs.length ? r.guiones[i] : undefined)]));
+  const fallasDe = (g: Escrita) => fallasHistoria(tiempos(g).bloques, m.marca, organico);
+  const escritas = deCada(await pedir(vs), vs);
+  if (historia) {
+    // Una sola corrección, y solo de las que no cumplen lo medible. Si la nueva sale peor, o la llamada falla, se queda la primera.
+    const malas = vs.flatMap((v) => { const g = escritas.get(v.n), f = g?.bloques?.length ? fallasDe(g) : []; return g && f.length ? [{ v, g, f }] : []; });
+    const otra = malas.length ? await pedir(malas.map((x) => x.v), new Map(malas.map((x) => [x.v.n, { antes: x.g, fallas: x.f }]))).then((r) => deCada(r, malas.map((x) => x.v))).catch(() => null) : null;
+    for (const { v, f } of malas) { const g = otra?.get(v.n); if (g?.bloques?.length && fallasDe(g).length < f.length) escritas.set(v.n, g); }
+  }
+  return Promise.all(vs.map(async (v) => {
+    const g = escritas.get(v.n), { dur, bloques } = tiempos(g), textos = g ? [...bloques.flatMap((b) => [b.voz, b.texto]), ...(g.hooks ?? []), g.cta ?? ''] : [];
     const nueva: Variante = !g || bloques.length < (pieza ? 1 : 2) ? { ...v, estado: 'error', error: 'El guion salió vacío.' }
-      : { ...v, estado: 'lista', error: undefined, duracion: dur, bloques, hooks: pieza ? [] : g.hooks, oferta: g.oferta ?? '', cta: g.cta ?? '', necesitas: g.necesitas, previa: null, avisos: revisarTextos([...bloques.flatMap((b) => [b.voz, b.texto]), ...g.hooks, g.oferta ?? '', g.cta ?? ''], m.marca) };
+      : { ...v, estado: 'lista', error: undefined, duracion: dur, bloques, hooks: pieza ? [] : g.hooks ?? [], oferta: '', cta: g.cta ?? '', necesitas: g.necesitas ?? [], previa: null, avisos: [...new Set([...revisarTextos(textos, m.marca), ...(historia ? fallasHistoria(bloques, m.marca, organico) : []), ...avisosEvergreen(textos)])] };
     await guardarDoc(sb, userId, COL_V, v.id, nueva);
     return nueva;
   }));
 }
 /** Para pegar en Claude: investiga, escribe y produce con tu plan, sin usar la clave de la app. */
 export async function pedidoParaClaude(sb: SupabaseClient, userId: string, brandId: string, o: Entrada): Promise<string> {
-  const [{ c, pedidos, total, meta, origen }, m, tanda] = await Promise.all([preparar(sb, userId, brandId, o), contextoMarca(sb, userId, brandId), siguienteTanda(sb, userId, brandId)]);
+  const [{ c, pedidos, total, meta, origen }, m, tanda] = await Promise.all([preparar(sb, userId, brandId, o), contextoMarca(sb, userId, brandId, true), siguienteTanda(sb, userId, brandId)]);
+  const organico = meta === 'viral', historias = pedidos.filter((x) => esHistoria(x.e)), cortos = pedidos.filter((x) => !esHistoria(x.e) && !esPieza(x.e.id));
   return `${c ? `Multiplica este video de ${m.marca} en ${total} ${total === 1 ? 'pieza' : 'piezas'}.` : `Haz ${total} ${total === 1 ? 'video' : 'videos'} para ${m.marca} a partir de la historia que está al final.`} Tú te encargas de todo: investigar, escribir y producir.
 
 PASO 1. INVESTIGA
 - ${c ? 'Di por qué funcionó el original.' : 'Busca en internet cómo se está contando este tema hoy: videos que ya funcionaron, qué pregunta la gente y qué frases usa en comentarios y foros.'}
 - Verifica en fuentes serias cada dato que vayas a decir. Dame cada hallazgo con su enlace, y separa lo comprobado de lo que es idea tuya. Si un dato contradice la ficha, dímelo: no lo cambies por tu cuenta.
 
-PASO 2. SACA LA IDEA Y TRADÚCELA
-- Escribe el mecanismo en una frase que sirva en cualquier formato, y las 4 a 6 jugadas que hace la historia, en orden y sin mencionar ningún formato.
-- Enséñame una tabla: una fila por jugada, una columna por formato, y en cada celda qué se ve. Ahí se nota si de verdad quedó traducida.
+PASO 2. ESCRIBE LA HISTORIA ANTES QUE EL GUION
+- Di el mecanismo en una frase que sirva en cualquier formato.
+- Por cada video de 1 minuto contesta en una línea: qué quiere el personaje desde hace tiempo; qué miedo se lo impide; qué intentó y cómo falló cada vez, cada una peor; qué le da vergüenza y frente a quién; cómo se entera del producto; cuándo cree que se equivocó otra vez; qué hace al final que antes no se atrevía.
+- Cuéntala sin nombrar el producto. Si no da curiosidad saber cómo termina, cámbiala.
+- Enséñame una tabla: una fila por momento, una columna por video, y en cada celda qué se ve.
 
 ${TRADUCIR}
 
-${ESTRUCTURA_GUION}
+${[historias.length ? estructuraHistoria(organico) : '', historias.length && esFeelInk(m.marca) ? ESCENA_PIEL : '', cortos.length ? `${historias.length ? `SOLO PARA ${cortos.map((x) => x.e.nombre.toUpperCase()).join(', ')}: ` : ''}${ARMADO_CORTO}${historias.length ? '' : `\n\n${EVERGREEN}\n${cierreDeVideo(organico)}`}` : ''].filter(Boolean).join('\n\n')}
 
 PASO 3. ESCRIBE LOS ${total}
-- Cada guion en tabla: segundos, función, se ve, voz exacta, texto en pantalla. En los estilos que cambian una sola pieza, escribe solo esa pieza.
-- Si dos se pueden intercambiar, cambia uno. Agrega 2 hooks alternos a los guiones completos y di qué tomas reales hacen falta.
+- Cada guion en tabla: segundos, momento, se ve, voz exacta, texto en pantalla. En los estilos que cambian una sola pieza, escribe solo esa pieza.
+- Si dos se pueden intercambiar, cambia uno. Agrega 2 golpes alternos a los guiones completos y di qué tomas reales hacen falta.${historias.length ? `\n- Al pie de cada historia pon cuántas palabras tiene, cuántas escenas y cuánto dura. Si no llega a ${PALABRAS[0]} palabras o a 55 segundos, le falta historia: agrégale lo que le pasa al personaje, no más explicación del producto.` : ''}
 - Nombre de cada pieza: ANGULO-T${String(tanda).padStart(2, '0')}-CONCIENCIA-FORMATO-HOOK-v1.
 - Enséñamelos todos juntos y espera mi sí antes de producir.
 
@@ -193,7 +209,7 @@ PARA QUÉ ES
 ${METAS[meta].escribir}${o.nota ? `\nIndicación: ${o.nota}` : ''}
 
 REGLAS
-${REGLAS_TEXTO}
+${REGLAS_VIDEO}
 - El tatuaje puesto en piel, la aplicación y el empaque son TOMA REAL que te doy yo. Sin testimonios ni cifras inventadas. Personajes adultos.
 - ${SIN_COSTO}
 
