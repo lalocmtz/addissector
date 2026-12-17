@@ -36,9 +36,9 @@ Produce un video 9:16 de 15 a 30 segundos con un bloque de piel en corte, en 3D.
 
 ## Pasos
 1. Lee el pedido. Si falta algo, pregunta antes de seguir.
-2. Escribe el guion: hook en los primeros 2 segundos, una sola idea y cierre con la oferta.
+2. Escribe el guion: golpe visual en los primeros 2 segundos, una sola idea, un giro a la mitad, la oferta dicha dentro de la historia y un cierre que invita.
 3. Construye la piel en Blender, con luz cálida y una cámara lenta que entra.
-4. Monta en HyperFrames: la voz manda los tiempos, cada acción cae en la palabra que la nombra y la oferta entra al final.
+4. Monta en HyperFrames: la voz manda los tiempos, cada acción cae en la palabra que la nombra y la oferta no se vuelve cartel.
 5. Revisa una hoja con un cuadro por segundo: que todo se lea y nada quede tapado. Exporta el MP4.
 
 ## Reglas de esta pieza

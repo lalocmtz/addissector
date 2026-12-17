@@ -6,7 +6,7 @@ import { arr, enumDe, obj, pedirJson, str, strs } from '@/lib/ai-json';
 import { slug } from '@/lib/batch';
 import { CONCIENCIA } from '@/lib/cerebro/guion-tipos';
 import { contextoMarca, ESQ_BLOQUES, siguienteTanda } from '@/lib/previa/servidor';
-import { encadenar, REGLAS_TEXTO, revisarTextos, SIN_COSTO, type Bloque } from '@/lib/previa/tipos';
+import { encadenar, ESTRUCTURA_GUION, REGLAS_TEXTO, revisarTextos, SIN_COSTO, type Bloque } from '@/lib/previa/tipos';
 import { esPieza, estilo, ESTILOS, ESTRUCTURAS, guionParaEstudio, METAS, TOPE, topeDe, type EstiloId, type Lote, type Meta, type Plan, type Receta, type Variante } from './tipos';
 
 export const COL = 'multiplicar', COL_V = 'multiplicar_var';
@@ -74,7 +74,7 @@ export async function crearLote(sb: SupabaseClient, userId: string, brandId: str
   ]);
   const system = `Eres director creativo de anuncios en México. ${c ? 'Recibes un video que funcionó y planeas cómo multiplicarlo sin perder lo que lo hizo funcionar.' : 'Recibes una historia o un tema y planeas videos muy distintos para contarlo.'}
 
-1. RECETA: ${c ? 'di por qué funcionó con lo que se ve en el video y en sus números. El "mecanismo" es la lógica que sostiene la historia, en una frase que sirva en cualquier estilo. Ejemplo: "todo en la vida se prueba antes de comprometerse, menos esto".' : 'en "porque" di por qué esta historia le puede importar a los avatares, con lo que sabe el cerebro. El "mecanismo" es la idea central en una frase que sirva en cualquier estilo. "conservar" es lo que todos los videos deben respetar. "frases" son 1 a 4 formas cortas de decir la idea.'} "jugadas" son los 4 a 6 pasos que hace la historia en la cabeza de quien la ve, en orden y sin mencionar ningún formato. Ejemplo: "1. Duda que obliga a quedarse. 2. El problema se ve. 3. Por qué pasa. 4. El cambio a la vista. 5. Oferta con una razón para hoy".
+1. RECETA: ${c ? 'di por qué funcionó con lo que se ve en el video y en sus números. El "mecanismo" es la lógica que sostiene la historia, en una frase que sirva en cualquier estilo. Ejemplo: "todo en la vida se prueba antes de comprometerse, menos esto".' : 'en "porque" di por qué esta historia le puede importar a los avatares, con lo que sabe el cerebro. El "mecanismo" es la idea central en una frase que sirva en cualquier estilo. "conservar" es lo que todos los videos deben respetar. "frases" son 1 a 4 formas cortas de decir la idea.'} "jugadas" son los 4 a 6 pasos que hace la historia en la cabeza de quien la ve, en orden y sin mencionar ningún formato. Ejemplo: "1. Duda que obliga a quedarse. 2. El problema se ve. 3. Por qué pasa. 4. El cambio a la vista. 5. Lo que ganas en tu vida, con la oferta dicha de paso. 6. Cierre que invita".
 2. PLANES: exactamente las cantidades pedidas por estilo. Cada plan es la MISMA idea, con las mismas jugadas, traducida a ese formato. Si un formato lleva varios, cada uno cambia además la situación, el avatar o la objeción. Si dos planes se pueden intercambiar, cambia uno. Excepción: en los estilos que cambian una sola pieza del original, el plan dice solo esa pieza.
 3. Antes de decidir, piensa en qué estilo el mecanismo se vuelve más visual y más fácil de contarle a un amigo.
 - ${c ? 'Los números dicen qué tanto funcionó el original. No prometas que las variantes van a funcionar.' : 'No prometas resultados. Si la historia necesita un dato que no está en la ficha, no lo inventes.'}
@@ -136,9 +136,9 @@ La misma idea aquí: ${e.traduce}
 
 ${TRADUCIR}
 
-REGLAS
+${pieza ? '' : `${ESTRUCTURA_GUION}\n\n`}REGLAS
 ${pieza ? '' : `- Dura de ${corto} a ${largo} segundos: usa lo que este formato necesite. Recorre todas las jugadas en su orden; "funcion" dice cuál es ("1 duda", "2 problema"). Una jugada puede llevar varios bloques.\n`}- Conserva el mecanismo de la receta. La historia es la del plan${lote.creative_id ? ', no un resumen del original' : ''}.
-${pieza ? `- Escribe SOLO lo que cambia: de 1 a 3 bloques${id === 'cara' ? '. El primero describe a la persona y el lugar; los otros, las líneas que se ajustan' : `, de ${corto} a ${largo} segundos en total`}. El resto del video queda igual y no se repite aquí. "hooks" va vacío.` : '- El hook se entiende en los primeros 2 segundos en imagen, voz y texto; el segundo 0 ya tiene movimiento. Cada bloque dura de 2 a 4 segundos y trae algo nuevo que ver y termina en algo que obliga a ver el siguiente.\n- Los 2 "hooks" son inicios distintos que sirven para el mismo cuerpo.'}
+${pieza ? `- Escribe SOLO lo que cambia: de 1 a 3 bloques${id === 'cara' ? '. El primero describe a la persona y el lugar; los otros, las líneas que se ajustan' : `, de ${corto} a ${largo} segundos en total`}. El resto del video queda igual y no se repite aquí. "hooks" va vacío.` : '- Cada bloque dura de 2 a 4 segundos y trae algo nuevo que ver y termina en algo que obliga a ver el siguiente.\n- Los 2 "hooks" son inicios distintos que sirven para el mismo cuerpo.'}
 - Debe sonar a video orgánico: como se lo contarías a un amigo, no como comercial.
 - "voz" es la línea exacta. Máximo 3 palabras por segundo. "se_ve" es concreto y se puede animar o editar.
 - El producto entra como solución de la historia, no como corte comercial. El cliente es el héroe.
@@ -147,7 +147,7 @@ ${pieza ? `- Escribe SOLO lo que cambia: de 1 a 3 bloques${id === 'cara' ? '. El
 ${REGLAS_TEXTO}`,
     contenido: [{ type: 'text', text: `MARCA: ${m.marca}\n\nFICHA:\n${m.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${m.vivo || '(nada todavía)'}\n\nPARA QUÉ ES: ${METAS[lote.meta].escribir}\n${lote.nota ? `INDICACIÓN: ${lote.nota}\n` : ''}\nRECETA:\n${JSON.stringify(lote.receta)}\n\n${c ? `VIDEO ORIGINAL (${Math.round(Number(c.duration) || 0)} s):\n${(c.transcript ?? '').slice(0, 6000)}` : `LA HISTORIA:\n${lote.historia}${estructura ? `\nESTRUCTURA: ${estructura.escribir}` : ''}`}\n\nESCRIBE ESTOS ${vs.length} GUIONES:\n${vs.map((v) => `n=${v.n}: ${JSON.stringify(v.plan)}`).join('\n')}\n\nYA EXISTEN (no las repitas):\n${otras.map((v) => `- ${v.plan.titulo}: ${v.plan.idea}`).join('\n') || '(ninguno)'}` }],
     nombre: 'entregar_guiones', descripcion: 'Entrega los guiones completos.', maxTokens: 3000 + vs.length * (pieza ? 900 : 3000),
-    esquema: obj({ guiones: arr(obj({ n: { type: 'integer' }, duracion: { type: 'number' }, bloques: pieza ? { ...ESQ_BLOQUES, minItems: 1, maxItems: 3 } : { ...ESQ_BLOQUES, maxItems: 18 }, hooks: strs('Inicios alternos: qué se ve y qué se dice.', pieza ? 0 : 2, 2), oferta: str('La oferta tal como se dice.'), cta: str('Máximo 4 palabras.'), necesitas: strs('Tomas reales o datos que faltan.', 0, 6) }), vs.length, vs.length) }),
+    esquema: obj({ guiones: arr(obj({ n: { type: 'integer' }, duracion: { type: 'number' }, bloques: pieza ? { ...ESQ_BLOQUES, minItems: 1, maxItems: 3 } : { ...ESQ_BLOQUES, maxItems: 18 }, hooks: strs('Inicios alternos: qué se ve y qué se dice.', pieza ? 0 : 2, 2), oferta: str('La frase con la oferta tal como se dice dentro de la historia. Vacío si es orgánico.'), cta: str('El cierre, como invitación. Máximo 8 palabras.'), necesitas: strs('Tomas reales o datos que faltan.', 0, 6) }), vs.length, vs.length) }),
   });
   return Promise.all(vs.map(async (v, i) => {
     const g = (r.guiones ?? []).find((x) => Number(x.n) === v.n) ?? (r.guiones?.length === vs.length ? r.guiones[i] : undefined);
@@ -172,6 +172,8 @@ PASO 2. SACA LA IDEA Y TRADÚCELA
 - Enséñame una tabla: una fila por jugada, una columna por formato, y en cada celda qué se ve. Ahí se nota si de verdad quedó traducida.
 
 ${TRADUCIR}
+
+${ESTRUCTURA_GUION}
 
 PASO 3. ESCRIBE LOS ${total}
 - Cada guion en tabla: segundos, función, se ve, voz exacta, texto en pantalla. En los estilos que cambian una sola pieza, escribe solo esa pieza.

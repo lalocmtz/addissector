@@ -8,7 +8,7 @@ export interface Estilo { id: EstiloId; nombre: string; que: string; /** Va en e
 // eslint-disable-next-line no-restricted-syntax -- es el verde de los subtítulos del video, no un color de la UI
 const LOCAL = `Se arma con HyperFrames (HTML y código, render en mi Mac).
   VOZ PRIMERO: ElevenLabs, modelo eleven_v4, con una voz mexicana y natural (para Feel Ink, "Alex - Young Mexican Commercial"). Pide los tiempos por palabra y arma todo sobre ellos. Escribe para que suene: frases cortas, pausas, una palabra en mayúsculas para el golpe y una etiqueta de intención al cambiar de tono ([curious], [casual], [warmly]). Saca dos tomas y quédate con la más expresiva. Está autorizado: al entregar dime cuántos créditos gastaste.
-  TEXTO: uno solo en pantalla. La línea que se está diciendo, arriba, chica (64 px en 1080 de ancho), en Figtree 600, sin caja ni fondo. La palabra que suena va blanca, las ya dichas se apagan y el color de marca queda para una palabra por frase. Sin títulos aparte: lo que el guion marca como "En pantalla" solo se usa en los momentos sin voz. Lo único grande es la oferta, al final.
+  TEXTO: uno solo en pantalla. La línea que se está diciendo, arriba, chica (64 px en 1080 de ancho), en Figtree 600, sin caja ni fondo. La palabra que suena va blanca, las ya dichas se apagan y el color de marca queda para una palabra por frase. Sin títulos aparte: lo que el guion marca como "En pantalla" solo se usa en los momentos sin voz. La oferta usa el mismo texto, no un cartel aparte.
   IMAGEN: un solo color de fondo y pocas piezas. Lo que dice la voz se ve en ese momento. Render final en calidad completa, nunca un borrador ampliado.
   SONIDO: música propia muy baja y un efecto corto por acción. Debe sentirse orgánico y elegante, no comercial: sin placas, sin logo fijo, sin transiciones de plantilla.`;
 export const ESTILOS: Estilo[] = [
@@ -104,7 +104,7 @@ export const ESTILOS: Estilo[] = [
     produccion: `Blender con Python para la escena y la animación. ${LOCAL} Antes del render completo, enséñame 4 cuadros.`,
   },
   {
-    id: 'nocompres', nombre: 'No compres esto', que: 'Alguien se queja a cámara de algo que en realidad es una ventaja.', formato: 'NOCOMPRES', porDefecto: 0, estudio: 'ugc', dura: [20, 40], traduce: 'La cuenta una persona a cámara, quejándose. Cada jugada es una queja que esconde un beneficio. La prueba se ve en el primer segundo y la oferta cierra como última queja.',
+    id: 'nocompres', nombre: 'No compres esto', que: 'Alguien se queja a cámara de algo que en realidad es una ventaja.', formato: 'NOCOMPRES', porDefecto: 0, estudio: 'ugc', dura: [20, 40], traduce: 'La cuenta una persona a cámara, quejándose. Cada jugada es una queja que esconde un beneficio. La prueba se ve en el primer segundo y la oferta es una queja más, a la mitad.',
     escribir: 'Abre con "no compres…" y la prueba a la vista. Cada línea es una queja que en el fondo presume algo cierto: "ya nadie me cree que se quita". Cambia de ropa o de lugar en cada línea. Solo quejas apoyadas en hechos de la ficha. Es un actor que presenta la marca: no inventa su historia de cliente ni semanas de uso.',
     dibujo: 'persona adulta a cámara en un cuarto cotidiano, plano vectorial.',
     produccion: 'Lo graba una persona real con su teléfono: entrégame el guion línea por línea, con ropa y lugar, y después edita lo que yo te dé con ffmpeg. Un solo texto: la línea que se dice, chica, blanca y sin fondo, con una palabra en el color de marca.',
@@ -172,7 +172,7 @@ export const costoLote = (reparto: Partial<Record<EstiloId, number>>) => ESTILOS
 
 export type Meta = 'venta' | 'viral' | 'adaptar';
 export const METAS: Record<Meta, { nombre: string; que: string; escribir: string }> = {
-  venta: { nombre: 'Vender', que: 'Para Meta: prueba temprano y la oferta antes del segundo 20.', escribir: 'ANUNCIO DE VENTA: prueba visible antes del segundo 8, oferta antes del segundo 20 y otra vez al final.' },
+  venta: { nombre: 'Vender', que: 'Para Meta: prueba temprano, la oferta dentro de la historia y un cierre que invita.', escribir: 'ANUNCIO DE VENTA: prueba visible antes del segundo 8 y la oferta dicha una vez, dentro de la historia, antes del segundo 20. El cierre invita y no repite la oferta.' },
   viral: { nombre: 'Orgánico viral', que: 'Para TikTok y Reels: que lo vean completo y lo manden.', escribir: 'ORGÁNICO: cero venta en la voz. Engancha, explica o escala, un solo dato, algo que la persona se lleva gratis, y un final que conecta con el principio o da una razón para mandárselo a alguien. El producto es parte de la historia, no un corte comercial. CTA abierto, sin nombrar plataformas, para poder pautarlo después.' },
   adaptar: { nombre: 'Adaptar un viral ajeno', que: 'Toma la mecánica de un video de otra cuenta y tráela a la marca.', escribir: 'EL ORIGINAL ES DE OTRA CUENTA: se toma su mecánica (cómo engancha, cómo escala, cómo remata) y se escribe de cero. Ni sus frases, ni su personaje, ni su nombre.' },
 };

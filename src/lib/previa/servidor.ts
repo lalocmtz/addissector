@@ -5,7 +5,7 @@ import { arr, obj, pedirJson, str } from '@/lib/ai-json';
 import { fichaMarca } from '@/lib/cerebro/ficha';
 import { cerebroVivo, textoVivo } from '@/lib/cerebro/vivo';
 import { limpiarSvg } from './svg';
-import { encadenar, esFeelInk, nombrePieza, pedidoTexto, REGLAS_TEXTO, revisarTextos, TITULOS_CUADRO, tramo, type Bloque, type Cuadro, type Pedido, type Previa } from './tipos';
+import { encadenar, esFeelInk, nombrePieza, pedidoTexto, ESTRUCTURA_GUION, REGLAS_TEXTO, revisarTextos, TITULOS_CUADRO, tramo, type Bloque, type Cuadro, type Pedido, type Previa } from './tipos';
 
 export const ESQ_BLOQUES = arr(obj({
   desde: { type: 'number' }, hasta: { type: 'number' }, funcion: str('hook, problema, mecanismo, prueba, beneficio, oferta…'),
@@ -50,9 +50,10 @@ export async function escribirPrevia(sb: SupabaseClient, userId: string, brandId
     system: `Eres guionista de anuncios de respuesta directa en español de México y también dibujas el storyboard. Escribes la pieza TERMINADA: cada línea exacta, lista para producir.
 
 GUION
-- Hook completo en los primeros 2 segundos, en imagen, voz y texto. Una sola idea. El último bloque es la oferta con el CTA.
+- Una sola idea.
 - Máximo 3 palabras habladas por segundo. Frases cortas, como habla la gente, sin frases de agencia.
 - Los bloques van seguidos, sin huecos, y terminan en la duración pedida.
+${ESTRUCTURA_GUION}
 - Usa lo que ya le funcionó a la marca y evita lo que perdió dinero.
 ${REGLAS_TEXTO}
 
