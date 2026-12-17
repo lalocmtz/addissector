@@ -7,7 +7,7 @@ import { slug } from '@/lib/batch';
 import { CONCIENCIA } from '@/lib/cerebro/guion-tipos';
 import { contextoMarca, ESQ_BLOQUES, siguienteTanda } from '@/lib/previa/servidor';
 import { avisosEvergreen, cierreDeVideo, ESCENA_PIEL, estructuraHistoria, EVERGREEN, fallasHistoria, MIN_ESCENAS, MOMENTOS, PALABRAS, REGLAS_VIDEO } from '@/lib/previa/historia';
-import { ARMADO_CORTO, encadenar, esFeelInk, revisarTextos, SIN_COSTO, type Bloque } from '@/lib/previa/tipos';
+import { ARMADO_CORTO, encadenar, esFeelInk, plano, revisarTextos, SIN_COSTO, type Bloque } from '@/lib/previa/tipos';
 import { esHistoria, esPieza, estilo, ESTILOS, ESTRUCTURAS, guionParaEstudio, METAS, TOPE, topeDe, type EstiloId, type Lote, type Meta, type Plan, type Receta, type Variante } from './tipos';
 
 export const COL = 'multiplicar', COL_V = 'multiplicar_var';
@@ -33,10 +33,18 @@ export async function leerCreativo(sb: SupabaseClient, userId: string, brandId: 
   const { data } = await sb.from('creatives').select('id,name,ad_name,type,source,transcript,duration,analysis,veredicto,veredicto_datos').eq('id', id).eq('brand_id', brandId).eq('user_id', userId).maybeSingle();
   return data as Creativo | null;
 }
-function originalTexto(c: Creativo): string {
-  const a = c.analysis ?? {}, d = (a.dashboard ?? {}) as Record<string, unknown>, v = c.veredicto_datos;
-  const desarme = { resumen: a.summary, por_que_funciona: a.verdict, receta: a.winning_recipe, conservar: a.keep, probar: a.test, hook: d.hook, tomas: d.visual_frames, aprender: a.aprender };
-  return `${c.ad_name || c.name} · ${Math.round(Number(c.duration) || 0)} s · ${c.source === 'referencia' ? 'DE OTRA CUENTA, sin números' : `NUESTRO · gasto $${v?.gasto ?? '—'} · ROAS ${v?.roas ?? '—'} · veredicto ${c.veredicto ?? '—'}`}\n\nLO QUE DICE:\n${(c.transcript ?? '(sin voz)').slice(0, 6000)}\n\nSU DESARME:\n${JSON.stringify(desarme).slice(0, 12_000)}`;
+/** Cuando Gemini no pudo abrir el archivo, el análisis solo vio la portada: con eso no se entiende el video. */
+export const soloPortada = (resumen: unknown) => String(resumen ?? '').startsWith('[ANÁLISIS PARCIAL');
+const objeto = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
+/** Todo lo que se entendió del video: lo que dice, lo que se ve segundo a segundo y por qué mueve a comprar. Lo leen el que planea y el que escribe. */
+export function originalTexto(c: Creativo): string {
+  const a = objeto(c.analysis), d = objeto(a.dashboard), ps = objeto(a.psychological_analysis), bp = objeto(ps.buyer_psychology), e = objeto(a.structural_analysis), w = objeto(e.winning_structure), v = c.veredicto_datos;
+  // Los que se suben a mano traen el mismo análisis con otros nombres, y si el video va con música la voz transcrita sale mal: el guion escrito es el bueno.
+  const dice = (c.transcript ?? '').trim(), guion = String(a.original_script ?? '').trim();
+  const tomas = (Array.isArray(d.visual_frames) ? d.visual_frames : []).map(objeto).map((t) => [`${t.timestamp ?? '—'} · ${t.description ?? ''}`, t.text_on_screen ? `en pantalla: "${t.text_on_screen}"` : '', t.said ? `dice: "${t.said}"` : '', t.funcion ? `función: ${t.funcion}` : ''].filter(Boolean).join(' · '));
+  const desarme = { resumen: a.summary || e.content_summary, por_que_funciona: a.verdict, receta: a.winning_recipe ?? w.persuasion_elements, desarrollo: w.development, cierre: w.cta, conservar: a.keep, probar: a.test, por_que_compra: ps.why_it_converts, deseo: bp.core_desire, dolor: bp.core_pain, objeciones: bp.objections_handled, a_quien_le_habla: objeto(ps.target_avatar).who, hook: d.hook, aprender: a.aprender };
+  const de = c.source === 'referencia' ? 'DE OTRA CUENTA, sin números' : c.veredicto ? `NUESTRO · gasto $${v?.gasto ?? '—'} · ROAS ${v?.roas ?? '—'} · veredicto ${c.veredicto}` : 'NUESTRO, todavía sin resultados: no digas que funcionó ni que vendió';
+  return `${c.ad_name || c.name} · ${Math.round(Number(c.duration) || 0)} s · ${de}\n\nLO QUE DICE:\n${(dice || '(sin voz)').slice(0, 6000)}${guion && plano(guion) !== plano(dice) ? `\n\nSU GUION, contando el texto en pantalla (si no coincide con lo de arriba, vale este):\n${guion.slice(0, 4000)}` : ''}\n\nLO QUE SE VE, TOMA POR TOMA:\n${tomas.join('\n').slice(0, 7000) || '(sin tomas)'}\n\nSU DESARME:\n${JSON.stringify(desarme).slice(0, 9000)}`;
 }
 
 /** La regla que sostiene todo: una idea, el mismo camino, contado como cada formato sabe contar. */
@@ -44,6 +52,7 @@ const TRADUCIR = `CÓMO UNA IDEA SE VUELVE VARIAS
 - La idea tiene dos partes. Lo FIJO: el mecanismo y los momentos de la historia, en su orden. Lo que CAMBIA: a quién le pasa, dónde, cómo se ve cada momento y con qué palabras.
 - Traducir no es poner el mismo guion con otro dibujo. Pregunta por cada momento: en este formato, ¿qué se ve para que se entienda sin explicarlo? El problema y el cambio se enseñan como escena, no como frase.
 - El producto entra cuando quien mira ya quiere la solución, no antes.
+- Cada video entra por un ÁNGULO distinto y le habla a un avatar distinto, con su propia objeción, situación y lugar. El mecanismo no cambia. No repitas ángulo ni avatar en el lote mientras queden otros que le sirvan a la idea. Si un avatar no tiene nada que ver con el mecanismo, no lo fuerces.
 - Prueba final: si tapas el estilo, todos cuentan la misma idea. Si tapas la idea, no parecen el mismo video.`;
 
 export interface Entrada { creativeId: string; historia: string; estructura: string; reparto: Partial<Record<EstiloId, number>>; meta: Meta; nota: string }
@@ -51,6 +60,7 @@ export interface Entrada { creativeId: string; historia: string; estructura: str
 async function preparar(sb: SupabaseClient, userId: string, brandId: string, o: Entrada) {
   const c = o.creativeId ? await leerCreativo(sb, userId, brandId, o.creativeId) : null;
   if (o.creativeId && !c?.analysis) throw new Error('Ese video todavía no está analizado.');
+  if (c && soloPortada(c.analysis?.summary)) throw new Error('De ese video solo se analizó la portada, así que no sé qué pasa en él. Súbelo completo en Analizar y vuelve a elegirlo.');
   if (c?.type === 'image') throw new Error('Elige un video: esto todavía no trabaja con estáticos.');
   if (!c && o.historia.length < 8) throw new Error('Cuenta de qué quieres los videos.');
   const pedidos = ESTILOS.map((e) => ({ e, n: e.retirado || (!c && e.tipo === 'cambio') ? 0 : Math.max(0, Math.min(topeDe(e), Math.round(Number(o.reparto[e.id]) || 0))) })).filter((x) => x.n);
@@ -65,6 +75,18 @@ async function preparar(sb: SupabaseClient, userId: string, brandId: string, o: 
 }
 const lista = (pedidos: { e: { id: string; nombre: string; escribir: string; traduce: string; dura: [number, number] }; n: number }[]) => pedidos.map(({ e, n }) => `- ${n} de "${e.id}" (${e.nombre}, ${e.dura[0]} a ${e.dura[1]} s): ${e.escribir} La misma idea aquí: ${e.traduce}`).join('\n');
 
+const persona = (avatar: string) => plano(avatar).split(/[—–,(:]| - /)[0].trim();
+/** Qué planes entran por un ángulo ya usado. Si hay más videos que ángulos, solo cuenta repetir ángulo con el mismo avatar. */
+export function repetidos(planes: { estilo: string; angulo: string; avatar: string }[], angulos: number): number[] {
+  const completos = planes.filter((p) => !esPieza(p.estilo as EstiloId)).length, vistos = new Set<string>();
+  return planes.flatMap((p, i) => {
+    if (esPieza(p.estilo as EstiloId)) return [];
+    const k = completos <= angulos ? slug(p.angulo) : `${slug(p.angulo)}|${persona(p.avatar)}`;
+    if (vistos.has(k)) return [i];
+    vistos.add(k); return [];
+  });
+}
+
 export async function crearLote(sb: SupabaseClient, userId: string, brandId: string, o: Entrada): Promise<{ lote: Lote; variantes: Variante[] }> {
   const { c, pedidos, meta, estructura, origen } = await preparar(sb, userId, brandId, o);
   const [m, tanda, { data: personas }, { data: angulos }] = await Promise.all([
@@ -75,7 +97,7 @@ export async function crearLote(sb: SupabaseClient, userId: string, brandId: str
   const system = `Eres director creativo de anuncios en México. ${c ? 'Recibes un video que funcionó y planeas cómo multiplicarlo sin perder lo que lo hizo funcionar.' : 'Recibes una historia o un tema y planeas videos muy distintos para contarlo.'}
 
 1. RECETA: ${c ? 'di por qué funcionó con lo que se ve en el video y en sus números. El "mecanismo" es la lógica que sostiene la historia, en una frase que sirva en cualquier estilo. Ejemplo: "todo en la vida se prueba antes de comprometerse, menos esto".' : 'en "porque" di por qué esta historia le puede importar a los avatares, con lo que sabe el cerebro. El "mecanismo" es la idea central en una frase que sirva en cualquier estilo. "conservar" es lo que todos los videos deben respetar. "frases" son 1 a 4 formas cortas de decir la idea.'} "jugadas" es el camino de una persona, no los pasos del producto: una frase por momento, sin mencionar ningún formato, en este orden: ${MOMENTOS.map((x) => `${x.id} (${x.que})`).join('; ')}.
-2. PLANES: exactamente las cantidades pedidas por estilo. Cada plan es la MISMA idea, con el mismo camino, traducida a ese formato. Si un formato lleva varios, cada uno cambia además la situación, el avatar o la objeción. Si dos planes se pueden intercambiar, cambia uno. Excepción: en los estilos que cambian una sola pieza del original, el plan dice solo esa pieza.
+2. PLANES: exactamente las cantidades pedidas por estilo. Cada plan es la MISMA idea, con el mismo camino, traducida a ese formato. Reparte los ángulos y los avatares entre TODOS los planes del lote, no solo dentro de un estilo. Si dos planes se pueden intercambiar, cambia uno. Excepción: en los estilos que cambian una sola pieza del original, el plan dice solo esa pieza.
 3. Antes de decidir, piensa en qué estilo el mecanismo se vuelve más visual y más fácil de contarle a un amigo.
 - ${c ? 'Los números dicen qué tanto funcionó el original. No prometas que las variantes van a funcionar.' : 'No prometas resultados. Si la historia necesita un dato que no está en la ficha, no lo inventes.'}
 - "angulo": un código de la lista, o uno nuevo de 4 a 12 letras mayúsculas. "hook": la etiqueta corta del hook para el nombre, de 1 a 2 palabras.
@@ -89,15 +111,16 @@ REGLAS
 ${REGLAS_VIDEO}`;
   const base = `MARCA: ${m.marca}\n\nFICHA:\n${m.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${m.vivo || '(nada todavía)'}\n\nAVATARES:\n${(personas ?? []).map((p) => `- ${p.name}${p.objections ? ` · objeta: ${String(p.objections).slice(0, 160)}` : ''}`).join('\n') || '(sin avatares)'}\n\nÁNGULOS:\n${(angulos ?? []).map((a) => `- ${a.code}: ${a.name}`).join('\n') || '(sin ángulos)'}\n\nPARA QUÉ ES: ${METAS[meta].escribir}\n${o.nota ? `INDICACIÓN DE QUIEN LO PIDE: ${o.nota}\n` : ''}`;
   type PlanCrudo = Plan & { estilo: string };
-  const planear = (grupo: typeof pedidos, receta?: Receta) => {
+  const planear = (grupo: typeof pedidos, receta?: Receta, usados?: PlanCrudo[]) => {
     const n = grupo.reduce((s, x) => s + x.n, 0);
     const planes = arr(obj({ estilo: enumDe(grupo.map((x) => x.e.id)), titulo: str('Nombre corto.'), angulo: str(), conciencia: enumDe(Object.keys(CONCIENCIA)), avatar: str(), hook: str(), idea: str('Cómo se cuenta la idea en este formato, en 1 o 2 frases.'), cambia: str(c ? 'Qué prueba esta variante contra el original.' : 'Qué la hace distinta de las demás.'), historia: str('Lo que vive el personaje, de la peor escena al final. Vacío en los estilos que no son de 1 minuto.') }), n, n);
     return pedirJson<{ receta?: Receta; planes: PlanCrudo[] }>({
-      system, contenido: [{ type: 'text', text: `${base}\nCANTIDADES:\n${lista(grupo)}\n\n${receta ? `LA RECETA YA ESTÁ DECIDIDA:\n${JSON.stringify(receta)}\n\n` : ''}${origen}` }],
+      system, contenido: [{ type: 'text', text: `${base}\nCANTIDADES:\n${lista(grupo)}\n\n${receta ? `LA RECETA YA ESTÁ DECIDIDA:\n${JSON.stringify(receta)}\n\n` : ''}${usados?.length ? `ESTOS YA ESTÁN EN EL LOTE. Los que te pido van con OTRO ángulo y otro avatar:\n${usados.map((p) => `- ${p.angulo} · ${p.avatar} · ${p.titulo}: ${p.idea}`).join('\n')}\n\n` : ''}${origen}` }],
       nombre: 'entregar_planes', descripcion: 'Entrega la receta y los planes.', maxTokens: 2500 + n * 800,
       esquema: obj(receta ? { planes } : { receta: obj({ porque: str('2 o 3 frases.'), mecanismo: str(), jugadas: strs('Una frase corta por momento, en orden.', MOMENTOS.length, MOMENTOS.length), conservar: strs('Lo que no se toca.', 2, 5), frases: strs('Frases que cargan la idea; si hay original, textuales.', 1, 4) }), planes }),
     });
   };
+  const inicio = Date.now();
   // En lotes grandes la receta sale con el primer grupo y los demás se planean a la vez: en una sola llamada no cabe en el tiempo del servidor.
   const grupos: (typeof pedidos)[] = [];
   for (const x of pedidos) { const g = grupos.at(-1); if (g && g.reduce((s, y) => s + y.n, 0) + x.n <= 15) g.push(x); else grupos.push([x]); }
@@ -110,6 +133,19 @@ ${REGLAS_VIDEO}`;
   // El modelo a veces manda de más o de menos por estilo: se respeta lo pedido.
   const planes = pedidos.flatMap(({ e, n }) => todos.filter((p) => p.estilo === e.id).slice(0, n));
   if (!planes.length) throw new Error('No salió ningún plan. Vuelve a intentarlo.');
+  // Pedirlo no basta: el modelo tiende a repetir ángulo. Los repetidos se planean otra vez, una sola vez y solo si queda tiempo.
+  const rep = repetidos(planes, (angulos ?? []).length);
+  if (rep.length && rep.length <= 8 && Date.now() - inicio < 120_000) {
+    const quedan = planes.filter((_, i) => !rep.includes(i));
+    const otra = await planear(pedidos.map((x) => ({ ...x, n: rep.filter((i) => planes[i].estilo === x.e.id).length })).filter((x) => x.n), r.receta, quedan).catch(() => null);
+    const nuevos = [...(otra?.planes ?? [])];
+    for (const i of rep) {
+      const k = nuevos.findIndex((p) => p.estilo === planes[i].estilo);
+      if (k < 0) continue;
+      const prueba = planes.with(i, nuevos.splice(k, 1)[0]);
+      if (repetidos(prueba, (angulos ?? []).length).length < repetidos(planes, (angulos ?? []).length).length) planes[i] = prueba[i];
+    }
+  }
   const variantes: Variante[] = planes.map((plan, i) => ({ id: crypto.randomUUID(), lote: id, brand_id: brandId, n: i + 1, version: planes.slice(0, i).filter((x) => estilo(x.estilo)?.formato === estilo(plan.estilo)?.formato && slug(x.hook) === slug(plan.hook) && slug(x.angulo) === slug(plan.angulo) && x.conciencia === plan.conciencia).length + 1, estilo: plan.estilo as EstiloId, plan: plan as Plan, estado: 'plan', duracion: 0, bloques: [], hooks: [], oferta: '', cta: '', necesitas: [], avisos: [], previa: null }));
   lote.total = variantes.length;
   await guardarDoc(sb, userId, COL, id, lote);
@@ -139,15 +175,15 @@ La misma idea aquí: ${e.traduce}
 ${TRADUCIR}
 
 ${armado ? `${armado}\n\n` : ''}REGLAS
-${pieza ? '' : historia ? `- "funcion" es el nombre del momento (${MOMENTOS.map((x) => x.id).join(', ')}), en ese orden y sin saltarte ninguno. Un momento puede llevar varias escenas: repite su nombre.\n- Cada bloque es una escena de 3 a 5 segundos. Entre todos suman de ${corto} a ${largo} segundos y de ${PALABRAS[0]} a ${PALABRAS[1]} palabras en "voz". Cuéntalas antes de entregar.\n- Sigue "historia" del plan: es lo que le pasa al personaje.\n` : `- Dura de ${corto} a ${largo} segundos. Cada bloque dura de 2 a 4 segundos, trae algo nuevo que ver y termina en algo que obliga a ver el siguiente.\n`}- Conserva el mecanismo de la receta. La historia es la del plan${lote.creative_id ? ', no un resumen del original' : ''}.
-${pieza ? `- Escribe SOLO lo que cambia: de 1 a 3 bloques${id === 'cara' ? '. El primero describe a la persona y el lugar; los otros, las líneas que se ajustan' : `, de ${corto} a ${largo} segundos en total`}. El resto del video queda igual y no se repite aquí. "hooks" va vacío.${id === 'final' ? `\n- ${cierreDeVideo(organico)}` : ''}` : '- Los 2 "hooks" son golpes distintos que sirven para el mismo cuerpo.'}
+${pieza ? '' : historia ? `- "funcion" es el nombre del momento (${MOMENTOS.map((x) => x.id).join(', ')}), en ese orden y sin saltarte ninguno. Un momento puede llevar varias escenas: repite su nombre.\n- Cada bloque es una escena de 3 a 5 segundos, nunca más de 6: si dura más, pártela en dos con algo nuevo que ver. Entre todos suman de ${corto} a ${largo} segundos y de ${PALABRAS[0]} a ${PALABRAS[1]} palabras en "voz". Cada escena dice 12 palabras o menos: con 13 escenas son unas 155. Lo que ya se ve no se dice. Suma las palabras antes de entregar y recorta si te pasas.\n- Sigue "historia" del plan: es lo que le pasa al personaje.\n` : `- Dura de ${corto} a ${largo} segundos. Cada bloque dura de 2 a 4 segundos, trae algo nuevo que ver y termina en algo que obliga a ver el siguiente.\n`}- Conserva el mecanismo de la receta. La historia es la del plan${lote.creative_id ? ', no un resumen del original' : ''}.
+${pieza ? `- Escribe SOLO lo que cambia: de 1 a 3 bloques${id === 'cara' ? '. El primero describe a la persona y el lugar; los otros, las líneas que se ajustan' : `, de ${corto} a ${largo} segundos en total`}. El resto del video queda igual y no se repite aquí. Di qué toma del original reemplazas o usas, con su segundo. "hooks" va vacío.${id === 'final' ? `\n- ${cierreDeVideo(organico)}` : ''}` : '- Los 2 "hooks" son golpes distintos que sirven para el mismo cuerpo.'}
 - Debe sonar a video orgánico: como se lo contarías a un amigo, no como comercial.
 - "voz" es la línea exacta. Máximo 3 palabras por segundo. "se_ve" es concreto y se puede animar o editar.
 - El producto entra como solución de la historia, no como corte comercial. El cliente es el héroe.
 - Cuando haga falta probar cómo se ve el producto puesto, escribe TOMA REAL en "se_ve" y ponla en "necesitas". Nunca se dibuja como prueba.
 - Sin testimonios, reseñas ni cifras inventadas. Personajes adultos.
 ${REGLAS_VIDEO}`;
-  const pide = `MARCA: ${m.marca}\n\nFICHA:\n${m.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${m.vivo || '(nada todavía)'}\n\nPARA QUÉ ES: ${METAS[lote.meta].escribir}\n${lote.nota ? `INDICACIÓN: ${lote.nota}\n` : ''}\nRECETA:\n${JSON.stringify(lote.receta)}\n\n${c ? `VIDEO ORIGINAL (${Math.round(Number(c.duration) || 0)} s):\n${(c.transcript ?? '').slice(0, 6000)}` : `LA HISTORIA:\n${lote.historia}${estructura ? `\nPOR DÓNDE SE ENTRA: ${estructura.escribir}` : ''}`}\n\nYA EXISTEN (no las repitas):\n${otras.map((v) => `- ${v.plan.titulo}: ${v.plan.idea}`).join('\n') || '(ninguno)'}\n\n`;
+  const pide = `MARCA: ${m.marca}\n\nFICHA:\n${m.ficha}\n\nLO QUE SABE EL CEREBRO HOY:\n${m.vivo || '(nada todavía)'}\n\nPARA QUÉ ES: ${METAS[lote.meta].escribir}\n${lote.nota ? `INDICACIÓN: ${lote.nota}\n` : ''}\nRECETA:\n${JSON.stringify(lote.receta)}\n\n${c ? `VIDEO ORIGINAL:\n${originalTexto(c)}` : `LA HISTORIA:\n${lote.historia}${estructura ? `\nPOR DÓNDE SE ENTRA: ${estructura.escribir}` : ''}`}\n\nYA EXISTEN (no las repitas):\n${otras.map((v) => `- ${v.plan.titulo}: ${v.plan.idea}`).join('\n') || '(ninguno)'}\n\n`;
   const pedir = (xs: Variante[], arreglos?: Map<number, { antes: Escrita; fallas: string[] }>) => pedirJson<{ guiones: Escrita[] }>({
     system, contenido: [{ type: 'text', text: `${pide}ESCRIBE ESTOS ${xs.length} GUIONES:\n${xs.map((v) => { const a = arreglos?.get(v.n); return `n=${v.n}: ${JSON.stringify(v.plan)}${a ? `\nVERSIÓN ANTERIOR: ${JSON.stringify(a.antes)}\nCORRIGE ESTO y conserva lo que ya funciona:\n${a.fallas.map((x) => `- ${x}`).join('\n')}` : ''}`; }).join('\n')}` }],
     nombre: 'entregar_guiones', descripcion: 'Entrega los guiones completos.', maxTokens: 3000 + xs.length * (pieza ? 900 : historia ? 5000 : 3000),
@@ -178,7 +214,7 @@ export async function pedidoParaClaude(sb: SupabaseClient, userId: string, brand
   return `${c ? `Multiplica este video de ${m.marca} en ${total} ${total === 1 ? 'pieza' : 'piezas'}.` : `Haz ${total} ${total === 1 ? 'video' : 'videos'} para ${m.marca} a partir de la historia que está al final.`} Tú te encargas de todo: investigar, escribir y producir.
 
 PASO 1. INVESTIGA
-- ${c ? 'Di por qué funcionó el original.' : 'Busca en internet cómo se está contando este tema hoy: videos que ya funcionaron, qué pregunta la gente y qué frases usa en comentarios y foros.'}
+- ${c ? (c.veredicto ? 'Di por qué funcionó el original.' : 'Di qué pasa en el original y qué idea lo sostiene. Todavía no tiene resultados: no digas que funcionó.') : 'Busca en internet cómo se está contando este tema hoy: videos que ya funcionaron, qué pregunta la gente y qué frases usa en comentarios y foros.'}
 - Verifica en fuentes serias cada dato que vayas a decir. Dame cada hallazgo con su enlace, y separa lo comprobado de lo que es idea tuya. Si un dato contradice la ficha, dímelo: no lo cambies por tu cuenta.
 
 PASO 2. ESCRIBE LA HISTORIA ANTES QUE EL GUION

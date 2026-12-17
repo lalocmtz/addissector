@@ -55,7 +55,7 @@ export function faltantes(p: Pedido, piel: boolean): string[] {
 }
 
 // --- Lo que no puede salir -----------------------------------------------------------
-const plano = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const plano = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const REGLAS: [RegExp, string, 'todas' | 'feelink'][] = [
   [/shark\s*tank/, 'nombra a Shark Tank', 'todas'],
   [/\b(cura|curan|curar|sanar?|tratamiento\w*|medic[oai]\w*|terapeutic\w*|dermatolog\w*|clinicamente|hipoalergenic\w*|antibacterian\w*|cofepris)\b/, 'suena a afirmación médica', 'feelink'],

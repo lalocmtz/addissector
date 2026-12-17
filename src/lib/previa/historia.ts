@@ -77,7 +77,7 @@ export function fallasHistoria(bloques: Bloque[], marca: string, organico: boole
   const de = (id: string) => bloques.filter((b) => plano(b.funcion).includes(id.toLowerCase()));
   const faltan = MOMENTOS.filter((m) => !de(m.id).length).map((m) => m.id);
   if (D < HISTORIA_DURA[0] || D > HISTORIA_DURA[1]) f.push(`Dura ${D} s: va de ${HISTORIA_DURA[0]} a ${HISTORIA_DURA[1]}.`);
-  if (n < PALABRAS[0] || n > PALABRAS[1]) f.push(`Tiene ${n} palabras dichas: van de ${PALABRAS[0]} a ${PALABRAS[1]}.`);
+  if (n < PALABRAS[0] || n > PALABRAS[1]) f.push(`Tiene ${n} palabras dichas: van de ${PALABRAS[0]} a ${PALABRAS[1]}. ${n > PALABRAS[1] ? `Sobran ${n - PALABRAS[1]}` : `Faltan ${PALABRAS[0] - n}`}.`);
   if (bloques.length < MIN_ESCENAS) f.push(`Tiene ${bloques.length} escenas: son ${MIN_ESCENAS} como mínimo.`);
   if (faltan.length) f.push(`Falta ${faltan.join(', ')}.`);
   else { const orden = MOMENTOS.map((m) => bloques.indexOf(de(m.id)[0])); if (orden.some((x, i) => i && x < orden[i - 1])) f.push('Los momentos no van en su orden.'); }

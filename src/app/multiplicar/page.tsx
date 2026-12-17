@@ -15,7 +15,7 @@ import { copiarGrupo, copiarVariante, costoLote, ESTILOS, ESTRUCTURAS, METAS, no
 import { DATOS_FEEL_INK } from '@/lib/previa/tipos';
 import { useMe } from '@/lib/use-me';
 
-interface Fuente { id: string; nombre: string; formato: string; tipo: 'nuestro' | 'referencia'; veredicto: string | null; gasto: number | null; roas: number | null; duracion: number | null; video: string | null; imagen: string | null }
+interface Fuente { id: string; nombre: string; formato: string; tipo: 'nuestro' | 'referencia'; veredicto: string | null; gasto: number | null; roas: number | null; duracion: number | null; video: string | null; imagen: string | null; parcial?: boolean }
 const mensaje = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 
 function Miniatura({ f }: { f: Pick<Fuente, 'video' | 'imagen'> }) {
@@ -27,7 +27,7 @@ function Miniatura({ f }: { f: Pick<Fuente, 'video' | 'imagen'> }) {
   return f.video ? <video src={`${f.video}#t=0.5`} muted playsInline preload="metadata" className={c} /> : <span className={c} />;
 }
 const numeros = (f: { tipo?: string; veredicto: string | null; gasto: number | null; roas: number | null }) =>
-  f.veredicto === 'cero' ? 'Desde cero' : f.tipo === 'referencia' || f.veredicto === 'referencia' ? 'De otra cuenta' : `${f.veredicto === 'ganador' ? 'Ganador' : 'Medio'} · $${n0(f.gasto)} · ROAS ${f.roas ?? '—'}`;
+  f.veredicto === 'cero' ? 'Desde cero' : f.tipo === 'referencia' || f.veredicto === 'referencia' ? 'De otra cuenta' : !f.veredicto ? 'Sin resultados todavía' : `${f.veredicto === 'ganador' ? 'Ganador' : 'Medio'} · $${n0(f.gasto)} · ROAS ${f.roas ?? '—'}`;
 
 /** Escribe todas las que faltan. Cada estilo va por tandas; hasta 4 estilos a la vez. Regresa lo que haya fallado. */
 async function escribirTodo(brandId: string, id: string, variantes: Variante[], avance: (listas: number, total: number) => void): Promise<string | null> {
@@ -65,7 +65,7 @@ function Contador({ e, n, mover }: { e: Estilo; n: number; mover: (d: number) =>
 }
 
 function Nuevo({ brandId, inicial, onLote }: { brandId: string; inicial: string; onLote: (id: string) => void }) {
-  const { data, error, cargando } = useCarga<{ fuentes: Fuente[] }>(`/api/skills?brand=${brandId}`);
+  const { data, error, cargando } = useCarga<{ fuentes: Fuente[]; sinNumeros: Fuente[] }>(`/api/skills?brand=${brandId}`);
   const [modo, setModo] = useState<'video' | 'cero'>('video');
   const [video, setVideo] = useState(inicial);
   const [busca, setBusca] = useState('');
@@ -81,9 +81,9 @@ function Nuevo({ brandId, inicial, onLote }: { brandId: string; inicial: string;
   if (error || !data) return <Aviso>{error ?? 'No pude cargar tus videos.'}</Aviso>;
 
   const cero = modo === 'cero', reparto = repartos[modo], estilos = ESTILOS.filter((e) => !e.retirado && (!cero || e.tipo !== 'cambio'));
-  const videos = data.fuentes.filter((f) => f.formato === 'video');
+  const videos = [...data.fuentes, ...data.sinNumeros].filter((f) => f.formato === 'video');
   const vistos = videos.filter((f) => f.nombre.toLowerCase().includes(busca.trim().toLowerCase()));
-  const elegido = cero ? undefined : videos.find((f) => f.id === video);
+  const elegido = cero ? undefined : videos.find((f) => f.id === video && !f.parcial);
   const origen = cero ? historia.trim().length >= 8 : Boolean(elegido);
   const total = estilos.reduce((s, e) => s + reparto[e.id], 0);
   const meta: Meta = elegido?.tipo === 'referencia' ? 'adaptar' : metaPropia;
@@ -95,7 +95,7 @@ function Nuevo({ brandId, inicial, onLote }: { brandId: string; inicial: string;
   const generar = async () => {
     setAviso(null);
     try {
-      setPaso(cero ? 'Planeando los videos' : 'Entendiendo por qué funcionó y planeando las variantes');
+      setPaso(cero ? 'Planeando los videos' : 'Entendiendo el video y planeando las variantes');
       const { lote, variantes } = await pedir<{ lote: Lote; variantes: Variante[] }>('/api/multiplicar', { method: 'POST', body: cuerpo });
       // Si un estilo falla, el lote se abre igual y desde ahí se reintenta.
       await escribirTodo(brandId, lote.id, variantes, (a, b) => setPaso(`Escribiendo guiones: ${a} de ${b} listos`));
@@ -106,7 +106,7 @@ function Nuevo({ brandId, inicial, onLote }: { brandId: string; inicial: string;
 
   return (
     <div className="space-y-4">
-      <Segmento etiqueta="De dónde sale" valor={modo} onChange={setModo} opciones={[{ id: 'video', label: 'De un video que funcionó' }, { id: 'cero', label: 'Desde cero' }]} />
+      <Segmento etiqueta="De dónde sale" valor={modo} onChange={setModo} opciones={[{ id: 'video', label: 'De un video' }, { id: 'cero', label: 'Desde cero' }]} />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         {cero ? (
           <Panel titulo="1. La historia" pista="Cuéntala como te salga. Claude la aterriza con lo que sabe de la marca.">
@@ -120,14 +120,14 @@ function Nuevo({ brandId, inicial, onLote }: { brandId: string; inicial: string;
             </fieldset>
           </Panel>
         ) : (
-          <Panel titulo="1. El video que funcionó" pista="Los tuyos con gasto real, y los virales que guardaste como referencia en Cerebro.">
+          <Panel titulo="1. El video" pista="Primero los tuyos con gasto real, luego los virales que guardaste en Cerebro y al final los que subiste y aún no tienen resultados.">
             <input className={CAMPO} aria-label="Buscar video" placeholder="Buscar por nombre: Oscar 23" value={busca} onChange={(e) => setBusca(e.target.value)} />
-            {!vistos.length ? <div className="mt-3"><Vacio>{videos.length ? 'Ningún video con ese nombre.' : 'Todavía no hay videos analizados con resultados.'}</Vacio></div> : (
+            {!vistos.length ? <div className="mt-3"><Vacio>{videos.length ? 'Ningún video con ese nombre.' : 'Todavía no hay videos analizados.'}</Vacio></div> : (
               <ul className="mt-3 max-h-[34rem] space-y-1 overflow-y-auto">
                 {vistos.map((f) => (
-                  <li key={f.id}><button aria-pressed={video === f.id} onClick={() => setVideo(f.id)} className={`flex w-full items-center gap-3 rounded-lg border p-2 text-left ${video === f.id ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2'}`}>
+                  <li key={f.id}><button aria-pressed={video === f.id && !f.parcial} disabled={f.parcial} onClick={() => setVideo(f.id)} className={`disabled:opacity-50 flex w-full items-center gap-3 rounded-lg border p-2 text-left ${video === f.id ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-surface-2'}`}>
                     <Miniatura f={f} />
-                    <span className="min-w-0"><span className="block break-words text-sm font-medium text-ink">{f.nombre}</span><span className="mt-0.5 block text-xs text-ink-3">{numeros(f)}{f.duracion ? ` · ${Math.round(f.duracion)} s` : ''}</span></span>
+                    <span className="min-w-0"><span className="block break-words text-sm font-medium text-ink">{f.nombre}</span><span className="mt-0.5 block text-xs text-ink-3">{numeros(f)}{f.duracion ? ` · ${Math.round(f.duracion)} s` : ''}{f.parcial ? ' · solo se analizó la portada: súbelo completo' : ''}</span></span>
                   </button></li>
                 ))}
               </ul>
