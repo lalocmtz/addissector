@@ -305,6 +305,7 @@ const MODELOS_IMG = {
 const MODELOS_VID = {
   'google/gemini-omni-flash-1-2': { nombre: 'Gemini Omni 1.2 Flash', usdS: 0.02, min: 3, max: 15, maxFL: 10 },
   'bytedance/seedance-2': { nombre: 'Seedance 2.0', usdS: 0.057, min: 4, max: 15, maxFL: 15 },
+  'bytedance/seedance-2-5': { nombre: 'Seedance 2.5', usdS: 0.085, min: 4, max: 30, maxFL: 30, tomas: true },
   'kling-3.0/video': { nombre: 'Kling 3.0', usdS: 0.0755, min: 3, max: 15, maxFL: 15 },
 };
 const VOCES = [
@@ -791,11 +792,71 @@ async function agDirector(p) {
   });
   try { await agEditor(S.proyectos.get(p.id)); } catch (e) { toast('El editor jefe no pudo revisar: ' + (e.message || e.code)); }
 }
+// Doctrina de prompt de video: estructura del Seedance 2.5 Prompt Pack (Mike Futia / SCALE AI),
+// adaptada a imagen→video y a tomas multiplano. Sirve también para Kling y Omni.
+const DOCTRINA_VIDEO = `ESTRUCTURA DEL PROMPT DE VIDEO (en inglés, en este orden, cada bloque en su propia línea):
+1. BINDINGS: qué es cada imagen por número de orden de subida ("Image 1 is the first frame…", "Image 2 is the Herbasana bottle; its label stays sharp and correctly spelled", "Image 3 is Don Chuy's character sheet"). Nunca confiar en nombres escritos dentro de una imagen.
+2. LOGLINE: una frase con sujeto, lugar, evento, estilo y cámara.
+3. FORMATO: género y look, vertical 9:16, 24 fps, duración exacta en segundos, "no subtitles".
+4. PERSONAJES / LUGAR / PRODUCTO descritos UNA sola vez; si una imagen lo cubre, escribe "match Image N exactly" en vez de describirlo otra vez. Di el número exacto de personas en cuadro ("exactly one person", "exactly two people").
+5. PRIMER CUADRO Y BLOCKING: dónde está cada quien y cada objeto antes de moverse.
+6. TOMA POR TOMA CON SEGUNDOS ENTEROS: "Shot 1 (0 to 4 s): … Hard cut." Línea de tiempo continua, sin huecos; no sobrecargues una ventana; no pongas segundos a movimientos rápidos repetitivos. Un párrafo corrido falla con más de un ángulo.
+7. CÁMARA Y ÓPTICA por toma (tipo de plano, lente en mm, UN movimiento simple o cámara fija), física y luz. Las palabras de género y de luz mueven el ritmo y el contraste más que la descripción de la escena.
+8. AUDIO AL FINAL: qué se oye y qué no. Si alguien habla: su línea EXACTA entre comillas en español mexicano, acento mexicano, "accurate lip-sync", "every line is a complete finished sentence", y el diálogo termina 2-3 s antes del final del clip. Nombres de marca con pista fonética: Herbasana, pronounced er-ba-SAH-na; Feel Ink, pronounced FEEL-ink; Skinglow, pronounced SKIN-glow. "No BGM, no subtitles."
+9. LOCKS (positivos): lo que queda idéntico en cada cuadro: misma cara, pelo y ropa; cinco dedos por mano; etiqueta del producto legible; el producto usado como se usa de verdad.
+Las negaciones solo funcionan para subtítulos y audio: todo lo demás escríbelo en positivo ("hands rest on the table", no "don't wave hands"). Actuación contenida: reacciones tardías, sonrisas pequeñas, miradas fuera de lente; la gente del fondo nunca mira a cámara.`;
+
 async function agAnimador(p) {
-  const prompt = `${REGLAS_ADS}\n\nROL: Agente Animador. Escribe el prompt de video (imagen a video) de cada escena. Cada prompt en INGLÉS con 4 bloques en este orden:\nREFS: "The first frame is the provided image: begin on it with the same pose, expression, framing, light and location." (+ si hay transición: "End on the provided last frame.")\nSHOT: tipo de toma, lente en mm, UN solo movimiento de cámara simple (o cámara fija), duración en segundos, "one continuous shot, no cuts".\nACT: qué hace el personaje segundo a segundo, emoción e intención, cómo reacciona; si habla, su línea EXACTA entre comillas en español mexicano y cómo la dice (acento mexicano, velocidad, tono).\nLOCK: "Same characters, wardrobe, lighting and location as the first frame. Absolutely no subtitles, no captions, no text on screen, no logos."\nUna acción simple por clip: los movimientos complejos deforman. Duración = duración de la escena (3-15 s).\n\n${contexto(p)}\n\nPERSONAJES:\n${JSON.stringify(p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion })))}\nESCENAS:\n${JSON.stringify(p.escenas.map(e => { const b = p.guion.beats.find(bb => bb.id === e.beat_id) || {}; return { id: e.id, titulo: e.titulo, descripcion: e.descripcion, emocion: e.emocion, vo: b.vo, dur: e.dur, transicion: e.transicion }; }))}\n\nResponde SOLO JSON: {"escenas":[{"id":"","prompt_video":"","dur":5}]}`;
+  const prompt = `${REGLAS_ADS}\n\nROL: Agente Animador. Escribe el prompt de video (imagen a video) de cada escena siguiendo esta doctrina:\n${DOCTRINA_VIDEO}\nEN ESTE MODO cada clip es UNA sola toma continua que arranca en su cuadro: BINDINGS = "Image 1 is the first frame: begin on it with the same pose, expression, framing, light and location." (+ si hay transición: "Image 2 is the last frame: end exactly on it."). En el bloque 6 usa beats con segundos dentro de la misma toma ("0 to 2 s: …, 2 to 5 s: …") y "one continuous shot, no cuts". Una acción simple por clip: los movimientos complejos deforman. Duración = duración de la escena (3-15 s); si habla, la duración alcanza para su línea a ~150 palabras por minuto más 2 s de cola.\n\n${contexto(p)}\n\nPERSONAJES:\n${JSON.stringify(p.personajes.map(x => ({ id: x.id, nombre: x.nombre, descripcion: x.descripcion })))}\nESCENAS:\n${JSON.stringify(p.escenas.map(e => { const b = p.guion.beats.find(bb => bb.id === e.beat_id) || {}; return { id: e.id, titulo: e.titulo, descripcion: e.descripcion, emocion: e.emocion, vo: b.vo, dur: e.dur, transicion: e.transicion }; }))}\n\nResponde SOLO JSON: {"escenas":[{"id":"","prompt_video":"","dur":5}]}`;
   const r = await agente('animador', prompt);
   await mutar(p.id, x => { for (const e of (r.escenas || [])) { const t = x.escenas.find(s => s.id === e.id); if (t) { t.prompt_video = e.prompt_video || t.prompt_video; if (e.dur) t.dur = Math.max(3, Math.min(15, Math.round(e.dur))); } } });
 }
+// ---- Tomas multiplano (Seedance 2.5): varias escenas seguidas en UNA generación ----
+// Misma generación = mismas caras, ropa y luz entre cortes. Los cuadros de cada escena van como
+// keyframes en orden; las hojas de personaje y la foto del producto, como referencias.
+function refsToma(p, lider) {
+  const t = lider.toma; const escs = t.escenas.map(id => p.escenas.find(e => e.id === id)).filter(Boolean);
+  const refs = []; const prev = tomaAnterior(p, lider);
+  if (t.continua && prev && prev.clip && prev.clip.lastFrame) refs.push({ url: prev.clip.lastFrame, que: 'the last frame of the previous take: open on it' });
+  for (const e of escs) if (e.frame && e.frame.assetId) refs.push({ ref: e.frame, que: `the keyframe of shot ${escs.indexOf(e) + 1} (${(e.titulo || '').slice(0, 50)})` });
+  const pers = [...new Set(escs.flatMap(e => e.personajes || []))].map(id => p.personajes.find(x => x.id === id)).filter(x => x && x.hoja && x.hoja.assetId);
+  for (const x of pers) refs.push({ ref: x.hoja, que: `${x.nombre}'s character sheet` });
+  const prod = refProducto(p);
+  if (prod && escs.some(e => MUESTRA_PRODUCTO.test(`${e.titulo} ${e.descripcion} ${e.prompt_imagen}`))) refs.push({ ref: prod, que: 'the real product; its label stays sharp and correctly spelled' });
+  return refs.slice(0, 12);
+}
+function tomaAnterior(p, lider) { const i = p.escenas.indexOf(lider); for (let k = i - 1; k >= 0; k--) if (p.escenas[k].toma) return p.escenas[k]; return null; }
+async function agTomas(p) {
+  const mv = MODELOS_VID['bytedance/seedance-2-5'];
+  const escenas = p.escenas.map((e, i) => { const b = p.guion.beats.find(bb => bb.id === e.beat_id) || {}; return { n: i + 1, id: e.id, titulo: e.titulo, descripcion: e.descripcion, personajes: (e.personajes || []).map(id => (p.personajes.find(x => x.id === id) || {}).nombre), vo: b.vo, dur: e.dur, tieneCuadro: !!(e.frame && e.frame.assetId) }; });
+  const prompt = `${REGLAS_ADS}\n\n${contexto(p)}\n\nROL: Agente de Tomas (Seedance 2.5). Agrupa escenas SEGUIDAS en tomas multiplano: una sola generación de video con varios planos y cortes secos, para que caras, ropa, luz y lugar no cambien entre cortes.\nREGLAS DE EMPAQUE:\n- Primero el shot list: dimensiona cada plano por sus palabras habladas (~150 palabras por minuto) y empácalos EN ORDEN en tomas de ${mv.min} a 15 s (máximo ${mv.max} s solo si los planos lo piden). Ninguna toma de menos de ${mv.min} s.\n- Agrupa solo escenas que comparten personajes o lugar; una escena que cambia de mundo (otro lugar, otro formato, prueba real de producto) va sola.\n- Si el mismo actor continúa de una toma a la siguiente, marca "continua": true (la toma abre en el último cuadro de la anterior).\n- Máximo 8 personajes/objetos de referencia por toma.\nEL PROMPT DE CADA TOMA sigue esta doctrina:\n${DOCTRINA_VIDEO}\nEn este modo la PRIMERA frase es: "Use Images 1 to N in order as keyframes, one per shot." (N = número de planos con cuadro). Después de los keyframes vienen, en este orden, las hojas de personaje y la foto del producto: escribe sus BINDINGS con esa numeración (te digo abajo el orden exacto: [continua → imagen del último cuadro de la toma anterior primero], luego un keyframe por escena con cuadro, luego una hoja por personaje que aparece, luego el producto si sale). Si es la toma N de M y continúa: "This is take N of M; hold the final pose." Cada línea hablada en su propio plano con segundos.\n\nPERSONAJES: ${JSON.stringify(p.personajes.map(x => ({ nombre: x.nombre, descripcion: x.descripcion, tieneHoja: !!(x.hoja && x.hoja.assetId) })))}\nPRODUCTO CON FOTO REAL: ${refProducto(p) ? 'sí' : 'no'}\nESCENAS:\n${JSON.stringify(escenas)}\n\nResponde SOLO JSON: {"tomas":[{"escenas":["id1","id2"],"dur":12,"continua":false,"prompt":"…"}],"notas":"1-2 frases en español"}`;
+  const r = await agente('tomas', prompt);
+  const tomas = ((r && r.tomas) || []).filter(t => Array.isArray(t.escenas) && t.escenas.length);
+  if (!tomas.length) { toast('El agente no armó tomas.'); return; }
+  await mutar(p.id, x => {
+    for (const e of x.escenas) { delete e.toma; delete e.enToma; }
+    for (const t of tomas) {
+      const ids = t.escenas.filter(id => x.escenas.some(e => e.id === id)); if (!ids.length) continue;
+      const lider = x.escenas.find(e => e.id === ids[0]);
+      lider.toma = { escenas: ids, dur: Math.max(mv.min, Math.min(mv.max, Math.round(Number(t.dur) || 8))), continua: !!t.continua, prompt: String(t.prompt || '') };
+      for (const id of ids.slice(1)) x.escenas.find(e => e.id === id).enToma = lider.id;
+    }
+  });
+  toast(`Armé ${tomas.length} tomas multiplano. ${(r && r.notas) || ''}`, 9000);
+}
+async function generarToma(pid, liderId) {
+  const p = proyecto(); const lider = p.escenas.find(e => e.id === liderId); if (!lider || !lider.toma) return;
+  const refs = refsToma(p, lider);
+  if (!refs.some(r => r.ref && lider.toma.escenas.some(id => { const e = p.escenas.find(y => y.id === id); return e && e.frame === r.ref; }))) { toast('Genera primero los cuadros de las escenas de esta toma.'); return; }
+  const urls = [];
+  for (const r of refs) urls.push(r.url || await urlParaKie(r.ref));
+  const bind = refs.map((r, k) => `Image ${k + 1} is ${r.que}.`).join(' ');
+  const prompt = `${lider.toma.prompt}\n\nREFERENCE ORDER (authoritative): ${bind}`;
+  const d = lider.toma.dur;
+  const t = await kie('crear_tarea', { model: 'bytedance/seedance-2-5', input: { prompt, reference_image_urls: urls, resolution: S.ajustes.resVid, aspect_ratio: '9:16', duration: d, generate_audio: !!S.ajustes.audioClips, return_last_frame: true } });
+  await mutar(pid, x => { const q = x.escenas.find(y => y.id === liderId); q.clip = { taskId: t.taskId, estado: 'generando', inicio: Date.now(), modelo: 'bytedance/seedance-2-5', usd: MODELOS_VID['bytedance/seedance-2-5'].usdS * d, dur: d, frameId: q.frame && q.frame.assetId, toma: true }; q.aprobadoClip = false; });
+}
+
 async function agRevisor(p, etapa) {
   let images = [];
   if (etapa === 'storyboard' && S.sample) {
@@ -922,7 +983,7 @@ function inputVideo(modelo, e, first, last) {
   let d = Math.max(mv.min, Math.min(last ? mv.maxFL : mv.max, e.dur || 5));
   const prompt = e.prompt_video || e.descripcion || 'Subtle natural movement.';
   if (modelo === 'google/gemini-omni-flash-1-2') { const i = { prompt, duration: d, aspect_ratio: '9:16', resolution: S.ajustes.resVid, first_frame_url: first }; if (last) i.last_frame_url = last; return { i, d }; }
-  if (modelo === 'bytedance/seedance-2') { const i = { prompt, first_frame_url: first, resolution: S.ajustes.resVid, aspect_ratio: '9:16', duration: d, generate_audio: !!S.ajustes.audioClips, return_last_frame: true }; if (last) i.last_frame_url = last; return { i, d }; }
+  if (modelo === 'bytedance/seedance-2' || modelo === 'bytedance/seedance-2-5') { const i = { prompt, first_frame_url: first, resolution: S.ajustes.resVid, aspect_ratio: '9:16', duration: d, generate_audio: !!S.ajustes.audioClips, return_last_frame: true }; if (last) i.last_frame_url = last; return { i, d }; }
   const i = { prompt, image_urls: last ? [first, last] : [first], sound: !!S.ajustes.audioClips, duration: String(d), aspect_ratio: '9:16', mode: 'std' }; return { i, d };
 }
 // El clip quedó viejo si se animó con otro cuadro distinto al actual
@@ -1112,7 +1173,7 @@ function accionesProyecto(p) {
 }
 function etapaHecha(p, t) {
   return t === 'idea' ? !!p.concepto : t === 'guion' ? p.guion.beats.length > 0 : t === 'story' ? p.escenas.length > 0 && p.escenas.every(e => e.frame && e.frame.estado === 'listo')
-    : t === 'anim' ? p.escenas.length > 0 && p.escenas.every(e => e.clip && e.clip.estado === 'listo') : t === 'voz' ? !!(p.voz.audio && p.voz.audio.estado === 'listo') : !!(p.montaje && p.montaje.assetId);
+    : t === 'anim' ? p.escenas.length > 0 && p.escenas.every(e => e.enToma || (e.clip && e.clip.estado === 'listo')) : t === 'voz' ? !!(p.voz.audio && p.voz.audio.estado === 'listo') : !!(p.montaje && p.montaje.assetId);
 }
 function renderMain() {
   const m = $('#main'); m.replaceChildren();
@@ -1320,20 +1381,41 @@ function vistaAnim(p) {
   const out = el('div', { style: 'display:flex;flex-direction:column;gap:12px' });
   if (!p.escenas.length) { out.append(el('div', { class: 'card empty' }, el('p', null, 'Arma el storyboard primero.'))); return out; }
   const listos = p.escenas.filter(e => e.frame && e.frame.assetId);
-  const pend = listos.filter(e => !e.clip || e.clip.estado === 'error' || clipViejo(e));
+  const pend = listos.filter(e => !e.enToma && !e.toma && (!e.clip || e.clip.estado === 'error' || clipViejo(e)));
+  const lideres = p.escenas.filter(e => e.toma);
+  const tomasPend = lideres.filter(e => !e.clip || e.clip.estado === 'error' || !e.clip.toma);
   const sv = el('select', { id: 'modeloVid', onchange: ev => { S.ajustes.modeloVid = ev.target.value; saveAjustes(); render(); } }, Object.entries(MODELOS_VID).map(([k, v]) => el('option', { value: k }, `${v.nombre} · ≈${fmtUSD(v.usdS)}/s`)));
   sv.value = S.ajustes.modeloVid;
   out.append(el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
     el('div', { class: 'row' }, el('h3', { style: 'flex:1' }, 'Animación'), btn(p.escenas.some(e => e.prompt_video) ? 'Reescribir prompts de video' : 'Agente animador: escribir prompts', 'animador', () => agAnimador(p), 'btn agent')),
     el('div', { class: 'grid2' }, el('label', null, 'Modelo de video por defecto', sv),
       el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink);gap:6px' }, el('input', { type: 'checkbox', style: 'width:auto', checked: S.ajustes.audioClips, onchange: ev => { S.ajustes.audioClips = ev.target.checked; saveAjustes(); } }), 'Generar sonido ambiente en los clips')),
-    el('p', { class: 'note' }, `Omni Flash es el más barato para probar. Seedance 2.0 actúa mejor. Kling 3.0 cuida más el movimiento. Activa "transición" en una escena para que termine en el cuadro de la siguiente.`),
+    el('p', { class: 'note' }, `Omni Flash es el más barato para probar. Seedance 2.0 actúa mejor. Kling 3.0 cuida más el movimiento. Seedance 2.5 hace tomas de hasta 30 s. Activa "transición" en una escena para que termine en el cuadro de la siguiente.`),
+    el('div', { class: 'falla', style: 'background:color-mix(in srgb,var(--ok, #2a7) 10%,transparent);border-color:var(--line);gap:6px' },
+      el('b', null, 'Tomas multiplano (Seedance 2.5): varias escenas seguidas en una sola generación con cortes, para que no cambien caras, ropa ni luz entre planos.'),
+      el('div', { class: 'row' }, btn(lideres.length ? 'Rearmar tomas' : 'Armar tomas multiplano', 'tomas', () => agTomas(p), 'btn sm agent'),
+        lideres.length ? el('button', { class: 'btn sm ghost', onclick: () => mutar(p.id, x => { for (const e of x.escenas) { delete e.toma; delete e.enToma; } }) }, 'Volver a escenas sueltas') : null,
+        tomasPend.length ? btn(`Generar ${tomasPend.length} tomas (≈ ${fmtUSD(tomasPend.reduce((a, e) => a + MODELOS_VID['bytedance/seedance-2-5'].usdS * e.toma.dur, 0))})`, 'tomas-todas', async () => { for (const e of tomasPend) await generarToma(p.id, e.id); }, 'btn sm pri') : null)),
     pend.length ? btn(`Animar ${pend.length} escenas (≈ ${fmtUSD(costoClips(p, pend))})`, 'clips-todos', async () => { for (const e of pend) await generarClip(p.id, e.id); }, 'btn pri') : null));
   out.append(el('div', { class: 'board' }, p.escenas.map((e, i) => {
     const sm = el('select', { id: 'mv-' + e.id, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).modelo = ev.target.value; }) }, el('option', { value: '' }, 'Modelo por defecto'), Object.entries(MODELOS_VID).map(([k, v]) => el('option', { value: k }, v.nombre)));
     sm.value = e.modelo || '';
     const viejo = clipViejo(e); const verViejo = viejo && S.verViejo && S.verViejo[e.id];
     const mostrarClip = e.clip && e.clip.assetId && (!viejo || verViejo);
+    if (e.enToma) { const L = p.escenas.find(y => y.id === e.enToma); return el('div', { class: 'card frame', style: 'padding:10px;opacity:.75' }, el('div', { class: 'shot' }, el('span', { class: 'tagl' }, String(i + 1).padStart(2, '0')), ...media(e.frame, 'img', 'Sin cuadro')), el('b', null, e.titulo || ''), el('p', { class: 'note' }, `Va dentro de la toma que empieza en la escena ${p.escenas.indexOf(L) + 1}.`)); }
+    if (e.toma) {
+      const n = e.toma.escenas.length;
+      return el('div', { class: 'card frame', style: 'padding:10px;outline:2px solid var(--accent, #6b5cff)' },
+        el('div', { class: 'shot' }, el('span', { class: 'tagl' }, `TOMA · escenas ${i + 1}–${i + n} · ${e.toma.dur}s`), ...(e.clip && e.clip.assetId && e.clip.toma ? media(e.clip, 'video') : media(e.frame, 'img', 'Sin cuadro')), estadoTag(e.clip && e.clip.toma ? e.clip : null)),
+        e.clip && e.clip.toma ? falla(e.clip) : null,
+        el('b', null, `${n} planos en una sola generación${e.toma.continua ? ' · abre en el último cuadro de la toma anterior' : ''}`),
+        el('label', null, 'Prompt de la toma (inglés)', el('textarea', { class: 'code', id: 'pt-' + e.id, rows: 12, value: e.toma.prompt || '', onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).toma.prompt = ev.target.value; }) })),
+        el('label', null, 'Segundos (4-30)', el('input', { type: 'number', id: 'dt-' + e.id, min: 4, max: 30, value: e.toma.dur, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).toma.dur = Math.max(4, Math.min(30, Number(ev.target.value) || 8)); }) })),
+        el('div', { class: 'row' }, btn(e.clip && e.clip.toma ? 'Regenerar toma' : 'Generar toma', 'toma-' + e.id, () => generarToma(p.id, e.id), 'btn sm pri'),
+          e.clip && e.clip.toma && e.clip.assetId ? el('label', { class: 'checks', style: 'flex-direction:row;align-items:center;color:var(--ink)' }, el('input', { type: 'checkbox', style: 'width:auto', checked: e.aprobadoClip, onchange: ev => mutar(p.id, x => { x.escenas.find(y => y.id === e.id).aprobadoClip = ev.target.checked; }) }), 'Aprobado') : null,
+          el('span', { class: 'mono muted' }, '≈' + fmtUSD(MODELOS_VID['bytedance/seedance-2-5'].usdS * e.toma.dur)),
+          e.clip && e.clip.toma && e.clip.assetId ? el('button', { class: 'btn sm ghost', onclick: () => guardarArchivo(`${p.nombre} - toma ${i + 1}-${i + n}.mp4`, e.clip.assetId) }, 'Descargar') : null));
+    }
     return el('div', { class: 'card frame', style: 'padding:10px' },
       el('div', { class: 'shot' }, el('span', { class: 'tagl' }, String(i + 1).padStart(2, '0') + ' · ' + (e.dur || 5) + 's'), ...(mostrarClip ? media(e.clip, 'video') : media(e.frame, 'img', 'Sin cuadro')), viejo && !verViejo ? el('span', { class: 'tagr', style: 'background:var(--tally);color:#1a1300' }, 'cuadro nuevo') : estadoTag(e.clip)),
       viejo ? el('div', { class: 'falla', style: 'background:color-mix(in srgb,var(--tally) 14%,transparent);border-color:color-mix(in srgb,var(--tally) 45%,var(--line))' },
@@ -1392,7 +1474,7 @@ async function guardarArchivo(nombre, assetId, texto) {
 }
 // ---- 5 Montaje (editor de hook) ----
 function clipsMontaje(p) {
-  const conClip = p.escenas.filter(e => e.clip && e.clip.estado === 'listo' && e.clip.assetId);
+  const conClip = p.escenas.filter(e => !e.enToma && e.clip && e.clip.estado === 'listo' && e.clip.assetId);
   const prev = (p.montaje && p.montaje.clips) || (p.entrega && p.entrega.orden || []).map(id => ({ id, on: true }));
   const lista = prev.filter(c => conClip.some(e => e.id === c.id)).map(c => Object.assign({ on: true, desde: 0, hasta: 0 }, c));
   for (const e of conClip) if (!lista.some(c => c.id === e.id)) lista.push({ id: e.id, on: true, desde: 0, hasta: 0 });
