@@ -37,11 +37,11 @@ export async function contextoMarca(sb: SupabaseClient, userId: string, brandId:
     sb.from('brands').select('name').eq('id', brandId).maybeSingle(), fichaMarca(sb, userId, brandId),
     cerebroVivo(sb, userId, brandId).then((v) => textoVivo({ ...v, funciona: v.funciona.slice(0, 10), evitar: v.evitar.slice(0, 8), referencias: v.referencias.slice(0, 3) })).catch(() => ''),
   ]);
-  return { marca: String(marca?.name ?? ''), ficha: ficha?.slice(0, 13_000) ?? '(sin ficha: marca con [CONFIRMAR] todo dato del producto)', vivo: vivo.slice(0, 7000) };
+  return { marca: String(marca?.name ?? ''), ficha: ficha?.slice(0, 18_000) ?? '(sin ficha: marca con [CONFIRMAR] todo dato del producto)', vivo: vivo.slice(0, 7000) };
 }
 
 const estiloDibujo = (piel: boolean, estilo: string) => piel
-  ? 'Cuadro 2: un bloque de piel en corte con epidermis, dermis, hipodermis (grasa amarilla), un folículo con su pelo y un poro, con luz cálida. No dibujes tinta en una capa distinta de la que escribió la marca.'
+  ? 'Cuadro 2: un bloque de piel en corte con luz cálida que compara tres profundidades: a la izquierda una calcomanía pegada encima, al centro la mancha de Feel Ink dentro de la capa de arriba (epidermis), a la derecha puntos de tinta de tatuaje más abajo (dermis).'
   : `Estilo de los dibujos: ${estilo}`;
 
 export async function escribirPrevia(sb: SupabaseClient, userId: string, brandId: string, o: { pedido: Pedido; skill: { nombre: string; texto: string }; piel: boolean }): Promise<Previa> {

@@ -13,7 +13,7 @@ export const DIRECTOR_ESTATICOS = "BLOQUE B — DIRECTOR DE ESTÁTICOS · FEEL I
 
 /** Hechos de la marca que ningún generador puede inventar ni contradecir. */
 export const HECHOS_FEEL_INK = `HECHOS DE LA MARCA (no inventes otros; si falta un dato, escribe [DATO REAL]):
-- Feel Ink: tatuajes semipermanentes de tinta de jagua. Se aplican en casa, sin agujas. La tinta tiñe la primera capa de la piel, se revela en ~24 h y dura aprox. 2 semanas. Resiste regadera, gym, mar y playa.
+- Feel Ink: tatuajes semipermanentes de tinta de jagua. Se aplican en casa, sin agujas. La tinta entra a la epidermis y la tiñe (no queda pegada encima como calcomanía ni baja a la dermis como el tatuaje de aguja), se revela en 24-48 h y dura de 1 a 2 semanas: se va sola conforme la piel se renueva. Resiste regadera, gym, mar y playa.
 - Catálogo: $199 MXN por tatuaje, +350 diseños. Envío gratis desde $649. También diseño personalizado.
 - CTA permitidos: "Arma tu pack", "Elige tu diseño", "Manda tu diseño". Nunca "link en bio" ni "carrito".
 - Prohibido: claims absolutos de seguridad ("100% seguro", "no irrita", "se ve 100% real", "aprobado por dermatólogos"), nombrar marcas rivales, escasez falsa, signos de exclamación, emojis, menores o poses sexualizadas, reseñas/cifras/testimonios inventados.

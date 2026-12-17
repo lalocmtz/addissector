@@ -18,10 +18,15 @@ export interface Previa { nombre: string; bloques: Bloque[]; cuadros: Cuadro[]; 
 export const PEDIDO_VACIO: Pedido = { angulo: '', tanda: 1, conciencia: 'solution_aware', formato: 'VIDEO', hook: '', version: 1, avatar: '', idea: '', beneficio: '', oferta: '', cta: 'Arma tu pack', duracion: 20, capa: '', dura: '', notas: '' };
 export const CONCIENCIAS = AWARENESS_STAGES;
 export const FORMATOS = [
-  { id: 'MECH', label: 'Animación de mecanismo' }, { id: 'CARTOON', label: 'Caricatura' }, { id: 'MONITO', label: 'Monito de palitos' }, { id: 'VIDEO', label: 'Video' }, { id: 'UGC', label: 'UGC' }, { id: 'STATIC', label: 'Estático' },
+  { id: 'MECH', label: 'Animación de mecanismo' }, { id: 'CARTOON', label: 'Caricatura' }, { id: 'MONITO', label: 'Monito de palitos' }, { id: 'CHAT', label: 'Conversación' }, { id: 'PIZARRON', label: 'Pizarrón' }, { id: 'PAPEL', label: 'Recortes de papel' }, { id: 'PIXEL', label: 'Videojuego retro' }, { id: 'EXAGERADO', label: 'El problema hecho cuerpo' }, { id: 'FOCO', label: 'Escenario oscuro' }, { id: 'NEON', label: 'Líneas de neón' }, { id: 'LOWPOLY', label: 'Mundo 3D de bloques' }, { id: 'NOCOMPRES', label: 'No compres esto' }, { id: 'VIDEO', label: 'Video' }, { id: 'UGC', label: 'UGC' }, { id: 'STATIC', label: 'Estático' },
 ];
 export const TITULOS_CUADRO = { piel: ['Hook', 'Piel por dentro', 'Beneficio', 'Oferta'], historia: ['Hook', 'Historia', 'Beneficio', 'Oferta'] } as const;
 
+/** Lo que Eduardo escribió sobre su tinta (17-dic-2026). Sale ya puesto en el pedido y se puede cambiar. */
+export const DATOS_FEEL_INK = {
+  capa: 'Entra a la epidermis y la tiñe: la parte de la piel que se renueva sola. No queda pegada encima como calcomanía ni baja a la dermis como el tatuaje de aguja',
+  dura: 'De 1 a 2 semanas; se va solo conforme la piel se renueva',
+};
 export const esFeelInk = (marca: string) => /feel\W*ink/i.test(marca);
 export const nombrePieza = (p: Pick<Pedido, 'angulo' | 'tanda' | 'conciencia' | 'formato' | 'hook' | 'version'>) =>
   mintAdName({ angleCode: p.angulo, batchNumber: p.tanda, awareness: p.conciencia, format: p.formato, hook: p.hook, version: p.version });
@@ -56,6 +61,8 @@ const REGLAS: [RegExp, string, 'todas' | 'feelink'][] = [
   [/\b(cura|curan|curar|sanar?|tratamiento\w*|medic[oai]\w*|terapeutic\w*|dermatolog\w*|clinicamente|hipoalergenic\w*|antibacterian\w*|cofepris)\b/, 'suena a afirmación médica', 'feelink'],
   [/\b(100\s*%|totalmente|completamente)\s*(segur\w*|organic\w*|natural\w*|real\w*)/, 'es una afirmación absoluta', 'feelink'],
   [/\b(segur[ao]s?\s+para\s+(la|tu)\s+piel|no\s+(dana|irrita|lastima)|sin\s+(riesgo\w*|quimicos|toxicos))\b/, 'promete seguridad sobre la piel', 'feelink'],
+  [/\btres\s+capas\b/, 'explica las tres capas, y eso no funciona en esta marca', 'feelink'],
+  [/\bhenna\b[^.?]{0,60}\b(encima|por\s+fuera|superficie)\b/, 'dice que la henna queda encima, y no es cierto: tiñe la misma capa externa', 'feelink'],
   [/\b(ultimas\s+piezas|hasta\s+agotar|quedan\s+pocas)\b/, 'usa una escasez que no se puede probar', 'feelink'],
 ];
 export function revisarTextos(textos: string[], marca: string): string[] {
@@ -66,7 +73,8 @@ export function revisarTextos(textos: string[], marca: string): string[] {
 }
 export const REGLAS_TEXTO = `- Nunca nombres Shark Tank ni a sus participantes, aunque aparezca en el contexto.
 - Nada de afirmaciones médicas ni de seguridad ("cura", "no irrita", "segura para la piel", "100% natural").
-- Lo que el producto le hace a la piel (en qué capa se queda, cuánto dura) sale SOLO de lo que escribió la marca. Si falta, escribe [CONFIRMAR: qué dato].
+- Lo que el producto le hace a la piel (dónde queda, cuánto dura) sale SOLO de la ficha de marca o del pedido. Si falta, escribe [CONFIRMAR: qué dato].
+- Habla de piel como habla la gente: "pegado encima", "adentro de la piel", "hasta abajo". Nada de clase de anatomía ni de explicar "las tres capas".
 - Precios y ofertas: solo los de la ficha o los del pedido.`;
 
 // --- Tiempos -------------------------------------------------------------------------
@@ -90,7 +98,7 @@ export const PLANTILLA: [keyof Pedido, string][] = [
 ];
 export const pedidoTexto = (p: Pedido) => PLANTILLA.filter(([k]) => String(p[k]).trim()).map(([k, l]) => `${l}: ${p[k]}`).join('\n');
 
-export const SIN_COSTO = `Todo gratis. No uses ElevenLabs, Higgsfield, KIE, HeyGen, RenderBoy ni ningún servicio o crédito de pago sin preguntarme antes y decirme cuánto cuesta. Antes de instalar algo, dime qué es y espera mi sí.`;
+export const SIN_COSTO = `Lo único de pago que puedes usar sin preguntar es ElevenLabs, y solo para la voz. No uses Higgsfield, KIE, HeyGen, RenderBoy ni ningún servicio o crédito de pago sin preguntarme antes y decirme cuánto cuesta. Antes de instalar algo, dime qué es y espera mi sí.`;
 
 export function promptClaudeCode(o: { slug: string; marca: string; previa: Previa }): string {
   const { previa: v } = o;

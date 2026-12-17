@@ -11,7 +11,7 @@ const norm = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFD').repl
 const ALIAS: Record<string, string> = { hs: 'herbasana' };
 
 export const CAMPOS_FICHA: [string, string, number][] = [
-  ['resumen', 'Marca, producto y economía', 2600], ['avatares', 'Avatares', 3200], ['objeciones', 'Objeciones y cómo se responden', 1900],
+  ['resumen', 'Marca, producto y economía', 2600], ['ciencia', 'Cómo funciona el producto (investigado)', 2600], ['avatares', 'Avatares', 3200], ['objeciones', 'Objeciones y cómo se responden', 1900],
   ['voz', 'Frases textuales de clientes', 3000], ['oferta', 'Oferta vigente', 900], ['ganadores', 'Lo que ha ganado y por qué', 3000],
   ['cansados', 'Lo que ya se cansó', 1000], ['prohibido', 'Prohibido', 1000], ['reglas', 'Reglas de la marca', 1800], ['notas', 'Prioridades', 1500],
 ];

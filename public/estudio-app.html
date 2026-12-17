@@ -189,6 +189,7 @@ details summary{cursor:pointer;font-weight:600}
     <div id="marcaBox"></div>
     <button class="btn pri" id="btnNuevo">+ Nuevo anuncio</button>
     <button class="btn" id="btnBroll" title="Tomas sueltas y realistas del producto para montar con voz">+ Tomas B-roll</button>
+    <a class="btn" href="/multiplicar" style="text-decoration:none" title="Mete un anuncio que funcionó y saca hasta 50 guiones distintos">Multiplicar un anuncio</a>
     <h2>Proyectos</h2>
     <div id="lista"><p class="muted" style="padding:8px">Cargando proyectos…</p></div>
   </aside>
@@ -665,6 +666,7 @@ function vistaBroll(p) {
 // ================= Cerebro de marca =================
 const CEREBRO_CAMPOS = [
   ['resumen', 'Marca y producto', 'Qué es, cómo funciona, diferenciadores, precio, pruebas que tienes (reseñas, garantía, números).', 6, 3500],
+  ['ciencia', 'Cómo funciona el producto', 'De qué está hecho, de dónde viene, qué le hace a la piel, con fuentes. Qué se puede decir y qué no.', 6, 2600],
   ['oferta', 'Oferta vigente y CTA', 'La oferta exacta y cómo se dice el CTA.', 2, 1800],
   ['avatares', 'Avatares', 'Cada avatar: quién es, su momento de vida, su dolor, qué lo detiene, qué lo mueve, cómo habla.', 8, 4500],
   ['voz', 'Voz del cliente (frases textuales)', 'Comentarios, reseñas, encuestas y DMs tal como los escribieron. Sin corregir.', 8, 4500],
@@ -1643,7 +1645,7 @@ function renderMain() {
   if (!p) {
     m.append(el('div', { class: 'card empty' }, el('h1', null, S.marcaActiva !== '*' ? `Anuncios de ${marcaDe(S.marcaActiva).nombre}` : 'Tu sala de producción de anuncios'),
       el('p', { class: 'note' }, 'Cuéntale una idea al estudio. Los agentes la convierten en conceptos, guion, storyboard y prompts de animación; KIE genera las imágenes, los clips y la voz, y al final te entrega el video crudo para subtitular y editar.'),
-      el('button', { class: 'btn pri', onclick: crearProyecto }, '+ Nuevo anuncio')));
+      el('div', { class: 'row' }, el('button', { class: 'btn pri', onclick: crearProyecto }, '+ Nuevo anuncio'), el('a', { class: 'btn', href: "/multiplicar", style: "text-decoration:none" }, "Multiplicar un anuncio que funcionó"))));
     return;
   }
   m.append(el('div', { class: 'row' },
@@ -2318,6 +2320,8 @@ $('#btnAjustes').addEventListener('click', () => { S.showAjustes = !S.showAjuste
 $('#campana').addEventListener('click', (ev) => { ev.stopPropagation(); const b = $('#bandeja'); b.classList.toggle('open'); AVISOS.forEach(a => { a.visto = true; }); pintarBandeja(); });
 document.addEventListener('click', (ev) => { const b = document.getElementById('bandeja'); if (b && b.classList.contains('open') && !b.contains(ev.target)) b.classList.remove('open'); });
 render(); pintarChips();
+// Enlace directo desde Multiplicar: /estudio?proyecto=id
+{ const q = new URLSearchParams(location.search).get('proyecto'); if (q) { S.actual = q; S.tab = 'guion'; } }
 $('#chipEspacio').addEventListener('click', () => { S.showAjustes = true; render(); });
 
 (async () => {

@@ -6,14 +6,14 @@ import { Loader2 } from 'lucide-react';
 import CopyButton from '@/components/CopyButton';
 import { Aviso, CAMPO, Cargando, Panel, pedir, PRIMARIO, useCarga } from '@/components/cerebro-ui';
 import Storyboard, { copiaGuion, Guion } from '@/components/Storyboard';
-import { CONCIENCIAS, esFeelInk, faltantes, FORMATOS, nombrePieza, PEDIDO_VACIO, promptClaudeCode, type Pedido, type Previa } from '@/lib/previa/tipos';
+import { CONCIENCIAS, DATOS_FEEL_INK, esFeelInk, faltantes, FORMATOS, nombrePieza, PEDIDO_VACIO, promptClaudeCode, type Pedido, type Previa } from '@/lib/previa/tipos';
 import type { Skill } from '@/lib/skills/catalogo';
 
 interface Datos { previa: Previa | null; tanda: number }
 
 function Formulario({ s, brandId, marca, personas, inicial }: { s: Skill; brandId: string; marca: string; personas: string[]; inicial: Datos }) {
   const piel = Boolean(s.piel);
-  const [p, setP] = useState<Pedido>(() => inicial.previa?.pedido ?? { ...PEDIDO_VACIO, tanda: inicial.tanda, formato: piel ? 'MECH' : s.formato === 'imagen' ? 'STATIC' : 'VIDEO' });
+  const [p, setP] = useState<Pedido>(() => inicial.previa?.pedido ?? { ...PEDIDO_VACIO, ...(piel ? DATOS_FEEL_INK : {}), tanda: inicial.tanda, formato: piel ? 'MECH' : s.formato === 'imagen' ? 'STATIC' : 'VIDEO' });
   const [previa, setPrevia] = useState<Previa | null>(inicial.previa);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,9 +48,9 @@ function Formulario({ s, brandId, marca, personas, inicial }: { s: Skill; brandI
         {campo('oferta', 'Oferta vigente', 'Tal como se puede decir hoy', { largo: true })}
         {piel && (
           <fieldset className="grid gap-3 rounded-lg border border-warn/30 bg-warn-soft p-3 sm:col-span-2 sm:grid-cols-2">
-            <legend className="px-1 text-xs font-medium text-warn">Esto lo escribes tú: nadie lo completa por ti</legend>
-            {campo('capa', 'En qué capa de la piel se queda')}
-            {campo('dura', 'Cuánto dura')}
+            <legend className="px-1 text-xs font-medium text-warn">Lo que hace en la piel: así lo escribiste, cámbialo si hace falta</legend>
+            {campo('capa', 'Dónde queda', '', { largo: true })}
+            {campo('dura', 'Cuánto dura', '', { largo: true })}
           </fieldset>
         )}
         {campo('notas', 'Notas', 'Opcional', { largo: true })}

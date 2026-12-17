@@ -37,15 +37,17 @@ Produce un video 9:16 de 15 a 30 segundos con un bloque de piel en corte, en 3D.
 ## Pasos
 1. Lee el pedido. Si falta algo, pregunta antes de seguir.
 2. Escribe el guion: hook en los primeros 2 segundos, una sola idea y cierre con la oferta.
-3. Construye la piel en Blender: epidermis, dermis, hipodermis, folículos y poros, con luz cálida y una cámara lenta que entra.
-4. Monta en HyperFrames: clip 3D, textos grandes, subtítulos palabra por palabra, música libre y CTA.
+3. Construye la piel en Blender, con luz cálida y una cámara lenta que entra.
+4. Monta en HyperFrames: la voz manda los tiempos, cada acción cae en la palabra que la nombra y la oferta entra al final.
 5. Revisa una hoja con un cuadro por segundo: que todo se lea y nada quede tapado. Exporta el MP4.
 
 ## Reglas de esta pieza
 - Nada de afirmaciones médicas ni de seguridad.
-- En qué capa de la piel se queda la tinta y cuánto dura lo escribo yo. Si falta, pregúntame.
+- Dónde queda la tinta y cuánto dura ya está en la ficha: entra a la epidermis y se va sola en 1 a 2 semanas. No lo cambies.
+- No expliques "las tres capas". Compara: la calcomanía encima, Feel Ink adentro, la aguja hasta abajo.
+- Estilo limpio: voz mexicana con intención, un solo texto chico arriba con la línea que se dice, una palabra verde por frase, fondo de un color y pocas piezas.
 - No uses el nombre de Shark Tank.
-- Todo gratis: ningún servicio de pago sin preguntarme antes.
+- De pago solo ElevenLabs, para la voz. Cualquier otro servicio, pregúntame antes.
 
 ${REGLAS}`,
   },

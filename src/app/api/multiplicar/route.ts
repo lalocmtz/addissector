@@ -1,6 +1,6 @@
-// /api/multiplicar — de un video que funcionó, varias piezas en estilos distintos.
+// /api/multiplicar — de un video que funcionó, o de una historia, varias piezas.
 //   GET ?brand= → { lotes } · GET ?brand=&id= → { lote, variantes }
-//   POST { brandId, creativeId, reparto, meta, nota } → crea el lote con sus planes
+//   POST { brandId, creativeId | historia, estructura, reparto, meta, nota } → crea el lote con sus planes
 //   POST { …, soloTexto: true } → { texto } para pegarlo en Claude, sin gastar la clave
 //   DELETE ?brand=&id=
 import { NextRequest, NextResponse } from 'next/server';
@@ -25,11 +25,10 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const b = (await req.json().catch(() => ({}))) as { brandId?: string; creativeId?: string; reparto?: Partial<Record<EstiloId, number>>; meta?: string; nota?: string; soloTexto?: boolean };
+  const b = (await req.json().catch(() => ({}))) as { brandId?: string; creativeId?: string; historia?: string; estructura?: string; reparto?: Partial<Record<EstiloId, number>>; meta?: string; nota?: string; soloTexto?: boolean };
   const m = await marcaDeSesion(b.brandId);
   if ('error' in m) return NextResponse.json({ error: m.error }, { status: m.status });
-  if (!b.creativeId) return NextResponse.json({ error: 'Elige un video.' }, { status: 400 });
-  const o = { creativeId: b.creativeId, reparto: b.reparto ?? {}, meta: (b.meta && b.meta in METAS ? b.meta : 'venta') as Meta, nota: String(b.nota ?? '').trim().slice(0, 800) };
+  const o = { creativeId: String(b.creativeId ?? ''), historia: String(b.historia ?? '').trim().slice(0, 4000), estructura: String(b.estructura ?? ''), reparto: b.reparto ?? {}, meta: (b.meta && b.meta in METAS ? b.meta : 'venta') as Meta, nota: String(b.nota ?? '').trim().slice(0, 800) };
   try {
     return NextResponse.json(b.soloTexto ? { texto: await pedidoParaClaude(m.sb, m.userId, m.brandId, o) } : await crearLote(m.sb, m.userId, m.brandId, o));
   } catch (e) {
