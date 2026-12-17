@@ -9,9 +9,11 @@ import { Download, Plus, Trash2 } from 'lucide-react';
 import AppHeader from '@/components/AppHeader';
 import CopyButton from '@/components/CopyButton';
 import GuionPanel from '@/components/GuionPanel';
+import VistaPrevia from '@/components/VistaPrevia';
 import { Aviso, CAMPO, Cargando, n0, Panel, pedir, PRIMARIO, SECUNDARIO, useCarga, Vacio } from '@/components/cerebro-ui';
 import { archivoSkill, armarCopia, aSlug, CATALOGO, type Contexto, type Skill } from '@/lib/skills/catalogo';
 import type { Guion } from '@/lib/cerebro/guion-tipos';
+import { esFeelInk } from '@/lib/previa/tipos';
 import { useMe } from '@/lib/use-me';
 
 interface Mia { id: string; nombre: string; cuando: string; texto: string }
@@ -61,6 +63,7 @@ function Detalle({ s, mia, brandId, marca, data, anuncioInicial, onCambio }: { s
         </div>
         <details className="mt-4 border-t border-line pt-3"><summary className="cursor-pointer text-xs text-accent">Leer la skill</summary><pre className="mt-3 max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-ink-2">{s.texto}</pre></details>
       </Panel>
+      <VistaPrevia key={`${brandId}${s.id}`} s={s} brandId={brandId} marca={marca} personas={data.personas.map((p) => p.name)} />
       {s.aqui && (
         <Panel titulo="O hazlo aquí" pista="Escribe la pieza completa con la misma información y la guarda junto al anuncio.">
           {!anuncio ? <Vacio>Elige arriba un anuncio.</Vacio> : guiones.cargando ? <Cargando /> : guiones.error ? <Aviso>{guiones.error}</Aviso> : (
@@ -93,9 +96,11 @@ function Contenido() {
   const q = useSearchParams();
   const { me, activeBrand, activeBrandId, setActiveBrandId } = useMe();
   const { data, error, cargando, recargar } = useCarga<Datos>(activeBrandId ? `/api/skills?brand=${activeBrandId}` : null);
-  const [sel, setSel] = useState(q.get('skill') ?? CATALOGO[0].id);
+  const catalogo = CATALOGO.filter((x) => !x.soloFeelInk || esFeelInk(activeBrand?.name ?? ''));
+  const [elegida, setSel] = useState(q.get('skill') ?? '');
+  const sel = elegida === 'nueva' || catalogo.some((x) => x.id === elegida) || (data?.mias ?? []).some((x) => x.id === elegida) ? elegida : catalogo[0].id;
   const mias: Skill[] = useMemo(() => (data?.mias ?? []).map((m) => ({ ...m, slug: aSlug(m.nombre) })), [data]);
-  const s = [...CATALOGO, ...mias].find((x) => x.id === sel);
+  const s = [...catalogo, ...mias].find((x) => x.id === sel);
   const boton = (x: Skill) => <button key={x.id} aria-pressed={sel === x.id} onClick={() => setSel(x.id)} className={`w-full rounded-lg px-3 py-2 text-left text-sm ${sel === x.id ? 'bg-accent-soft font-medium text-accent' : 'text-ink-2 hover:bg-surface-2'}`}>{x.nombre}</button>;
 
   return (
@@ -107,13 +112,13 @@ function Contenido() {
         {!activeBrandId || cargando ? <Cargando /> : error || !data ? <Aviso>{error ?? 'No pude cargar las skills.'}</Aviso> : (
           <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
             <nav aria-label="Skills" className="space-y-0.5">
-              {CATALOGO.map(boton)}
+              {catalogo.map(boton)}
               {mias.length > 0 && <p className="px-3 pb-1 pt-4 text-xs text-ink-4">Mías</p>}
               {mias.map(boton)}
               <button onClick={() => setSel('nueva')} aria-pressed={sel === 'nueva'} className={`mt-3 flex w-full items-center gap-1.5 rounded-lg px-3 py-2 text-left text-sm ${sel === 'nueva' ? 'bg-accent-soft text-accent' : 'text-accent hover:bg-surface-2'}`}><Plus className="h-4 w-4" />Guardar una skill</button>
             </nav>
             {sel === 'nueva' ? <Nueva brandId={activeBrandId} onListo={async (id) => { await recargar(); setSel(id); }} />
-              : s ? <Detalle key={`${activeBrandId}${s.id}`} s={s} mia={mias.some((m) => m.id === s.id)} brandId={activeBrandId} marca={activeBrand?.name ?? 'mi marca'} data={data} anuncioInicial={q.get('anuncio') ?? ''} onCambio={async () => { await recargar(); setSel(CATALOGO[0].id); }} />
+              : s ? <Detalle key={`${activeBrandId}${s.id}`} s={s} mia={mias.some((m) => m.id === s.id)} brandId={activeBrandId} marca={activeBrand?.name ?? 'mi marca'} data={data} anuncioInicial={q.get('anuncio') ?? ''} onCambio={async () => { await recargar(); setSel(''); }} />
               : <Vacio>Elige una skill.</Vacio>}
           </div>
         )}

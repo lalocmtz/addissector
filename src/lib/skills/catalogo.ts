@@ -12,6 +12,10 @@ export interface Skill {
   avatar?: boolean;
   /** Si la app puede hacerlo aquí mismo, con qué modo. */
   aqui?: Modo;
+  /** Produce la piel por dentro en 3D: pide los dos datos que solo escribe la marca. */
+  piel?: boolean;
+  /** Si solo sirve para una marca. */
+  soloFeelInk?: boolean;
 }
 
 const REGLAS = `## Reglas que no se rompen
@@ -23,6 +27,28 @@ const REGLAS = `## Reglas que no se rompen
 - Si te falta algo que cambia el resultado, haz una sola pregunta. Si no, avanza y di qué supusiste.`;
 
 export const CATALOGO: Skill[] = [
+  {
+    id: 'feelink-piel-por-dentro', slug: 'feelink-piel-por-dentro', nombre: 'Feel Ink: la piel por dentro', soloFeelInk: true, piel: true, formato: 'video',
+    cuando: 'Quieres un video vertical de 15 a 30 segundos que entra a la piel en 3D y explica una sola idea.',
+    texto: `# Feel Ink: la piel por dentro
+
+Produce un video 9:16 de 15 a 30 segundos con un bloque de piel en corte, en 3D. La skill completa, con sus programas de Blender y HyperFrames, vive en mi Mac en ~/.claude/skills/feelink-piel-por-dentro. Este texto es el resumen: con él puedes escribir el guion, no renderizar.
+
+## Pasos
+1. Lee el pedido. Si falta algo, pregunta antes de seguir.
+2. Escribe el guion: hook en los primeros 2 segundos, una sola idea y cierre con la oferta.
+3. Construye la piel en Blender: epidermis, dermis, hipodermis, folículos y poros, con luz cálida y una cámara lenta que entra.
+4. Monta en HyperFrames: clip 3D, textos grandes, subtítulos palabra por palabra, música libre y CTA.
+5. Revisa una hoja con un cuadro por segundo: que todo se lea y nada quede tapado. Exporta el MP4.
+
+## Reglas de esta pieza
+- Nada de afirmaciones médicas ni de seguridad.
+- En qué capa de la piel se queda la tinta y cuánto dura lo escribo yo. Si falta, pregúntame.
+- No uses el nombre de Shark Tank.
+- Todo gratis: ningún servicio de pago sin preguntarme antes.
+
+${REGLAS}`,
+  },
   {
     id: 'replicar-winner', slug: 'replicar-winner', nombre: 'Replicar un winner de otra marca', anuncio: 'referencia', formato: 'video', avatar: true, aqui: 'adaptar',
     cuando: 'Viste un video que está funcionando en otra marca y lo quieres con la tuya, completo.',

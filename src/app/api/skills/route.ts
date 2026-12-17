@@ -19,8 +19,8 @@ export async function GET(req: NextRequest) {
   ]);
   const e = mias.error ?? ganadores.error ?? refs.error;
   if (e) return NextResponse.json({ error: e.message }, { status: 500 });
-  type F = { id: string; name: string; ad_name: string | null; type: string; duration: number | null; veredicto: string | null; veredicto_datos: { gasto?: number; roas?: number | null } | null };
-  const f = (c: F, tipo: 'nuestro' | 'referencia') => ({ id: c.id, nombre: c.ad_name || c.name, formato: c.type === 'image' ? 'imagen' : 'video', tipo, veredicto: c.veredicto, gasto: c.veredicto_datos?.gasto ?? null, roas: c.veredicto_datos?.roas ?? null, duracion: c.duration });
+  type F = { id: string; video_url: string | null; preview_url: string | null; name: string; ad_name: string | null; type: string; duration: number | null; veredicto: string | null; veredicto_datos: { gasto?: number; roas?: number | null } | null };
+  const f = (c: F, tipo: 'nuestro' | 'referencia') => ({ id: c.id, nombre: c.ad_name || c.name, formato: c.type === 'image' ? 'imagen' : 'video', tipo, veredicto: c.veredicto, gasto: c.veredicto_datos?.gasto ?? null, roas: c.veredicto_datos?.roas ?? null, duracion: c.duration, video: c.video_url, imagen: c.preview_url });
   return NextResponse.json({
     mias: (mias.data ?? []).map((s) => ({ id: s.id, ...(s.data as object) })),
     fuentes: [...((ganadores.data ?? []) as unknown as F[]).map((c) => f(c, 'nuestro')).sort((a, b) => Number(b.veredicto === 'ganador') - Number(a.veredicto === 'ganador') || (b.gasto ?? 0) - (a.gasto ?? 0)), ...((refs.data ?? []) as unknown as F[]).map((c) => f(c, 'referencia'))],

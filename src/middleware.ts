@@ -6,7 +6,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
-const PROTECTED_PREFIXES = ['/studio', '/analyze', '/analyze-image', '/biblioteca', '/app', '/meta', '/cerebro', '/canvas', '/workshop', '/estudio'];
+const PROTECTED_PREFIXES = ['/studio', '/analyze', '/analyze-image', '/biblioteca', '/app', '/meta', '/cerebro', '/canvas', '/workshop', '/estudio', '/multiplicar'];
 
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -76,6 +76,7 @@ export const config = {
     '/cerebro/:path*',
     '/meta',
     '/cerebro',
+    '/multiplicar',
     '/login',
   ],
 };
