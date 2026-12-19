@@ -53,13 +53,21 @@ export default function CerebroOrganico({ brandId }: { brandId: string | null })
     setOcupado(id); setMsg(null);
     try { const t = await f(); if (t) setMsg({ tono: 'ok', texto: t }); } catch (e) { setMsg({ tono: 'danger', texto: e instanceof Error ? e.message : 'Error' }); } finally { setOcupado(null); }
   };
+  // Una cuenta por llamada: cada una tiene su propio tiempo y una que falle no tumba a las demás.
   const sincronizar = (cuentaId?: string, profunda = false) => hacer(cuentaId ?? (profunda ? 'profunda' : 'sync'), async () => {
-    const r = await pedir<Sync>('/api/organico/sync', { method: 'POST', body: { brandId, cuentaId, profunda } });
+    const ids = cuentaId ? [cuentaId] : (data?.cuentas ?? []).filter((x) => x.activa).map((x) => x.id);
+    const res: Sync['resultado'] = [];
+    for (const [i, id] of ids.entries()) {
+      const c = data?.cuentas.find((x) => x.id === id);
+      if (ids.length > 1) setMsg({ tono: 'warn', texto: `Leyendo ${i + 1} de ${ids.length}: @${c?.handle ?? ''}. Tarda 1 a 2 minutos por cuenta; no cierres la pestaña.` });
+      try { res.push(...(await pedir<Sync>('/api/organico/sync', { method: 'POST', body: { brandId, cuentaId: id, profunda } })).resultado); }
+      catch (e) { res.push({ cuenta: `@${c?.handle ?? id}`, posts: 0, comentarios: 0, error: e instanceof Error ? e.message : 'falló' }); }
+    }
     await recargar();
-    const mal = r.resultado.filter((x) => x.error);
-    const p = r.resultado.reduce((s, x) => s + x.posts, 0), c = r.resultado.reduce((s, x) => s + x.comentarios, 0);
-    if (mal.length) throw new Error(`${p} publicaciones y ${c} comentarios guardados. Fallaron: ${mal.map((x) => `${x.cuenta} (${x.error})`).join('; ')}`);
-    return `${p} publicaciones y ${c} comentarios leídos.`;
+    const mal = res.filter((x) => x.error);
+    const p = res.reduce((s, x) => s + x.posts, 0), c = res.reduce((s, x) => s + x.comentarios, 0);
+    if (mal.length) throw new Error(`${p} publicaciones y ${c} comentarios guardados. ${mal.length === 1 ? 'Falló' : 'Fallaron'}: ${mal.map((x) => `${x.cuenta}: ${x.error}`).join(' · ')}`);
+    return `${p} publicaciones y ${c} comentarios leídos de ${res.length} cuenta${res.length === 1 ? '' : 's'}. Ahora dale a "Leer ahora".`;
   });
   const agregar = () => hacer('agregar', async () => {
     await pedir('/api/organico', { method: 'POST', body: { brandId, ...nueva } });

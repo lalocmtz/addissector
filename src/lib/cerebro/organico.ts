@@ -6,7 +6,7 @@
 // =============================================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { FirecrawlError, leerRed } from './firecrawl';
+import { errorCorto, FirecrawlError, leerRed } from './firecrawl';
 
 export type Plataforma = 'tiktok' | 'instagram';
 export type TipoCuenta = 'propia' | 'creador' | 'competidor';
@@ -190,7 +190,7 @@ export async function sincronizarCuenta(sb: SupabaseClient, apiKey: string, c: C
     await sb.from('organico_cuenta').update({ last_synced_at: ahora, last_error: null, ...(seguidores != null ? { seguidores } : {}) }).eq('id', c.id);
     return { cuenta: etiqueta, posts: posts.length, comentarios: total };
   } catch (e) {
-    const error = e instanceof Error ? e.message : 'falló';
+    const error = errorCorto(e instanceof Error ? e.message : 'falló');
     await sb.from('organico_cuenta').update({ last_error: error.slice(0, 300) }).eq('id', c.id);
     return { cuenta: etiqueta, posts: 0, comentarios: 0, error, fatal: e instanceof FirecrawlError && e.fatal };
   }
