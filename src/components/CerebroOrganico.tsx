@@ -4,7 +4,7 @@
 // visto, qué dicen los comentarios, y cuánto gasta cada creador en Meta.
 // =============================================================================
 import { useRef, useState } from 'react';
-import { ExternalLink, KeyRound, Loader2, MessageCircle, Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Download, ExternalLink, KeyRound, Loader2, MessageCircle, Plus, RefreshCw, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { Aviso, BTN, CAMPO, Cargando, compacto, fecha, n0, Panel, pedir, PRIMARIO, SECUNDARIO, Segmento, useCarga, Vacio } from './cerebro-ui';
 import CerebroVoz, { type LecturaGuardada } from './CerebroVoz';
 
@@ -106,6 +106,7 @@ export default function CerebroOrganico({ brandId }: { brandId: string | null })
         accion={<div className="flex min-w-0 max-w-full flex-wrap gap-2">
           <Segmento etiqueta="De quién" valor={alcance} onChange={setAlcance} opciones={[{ id: 'nosotros', label: 'Nuestras cuentas' }, { id: 'competidor', label: 'Competidores' }, { id: 'cliente', label: 'Reseñas y encuestas' }]} />
           <button className={SECUNDARIO} disabled={Boolean(ocupado)} onClick={() => void hacer('voz', async () => { await pedir('/api/organico/voz', { method: 'POST', body: { brandId, alcance, dias: alcance === 'cliente' || dias === 'todo' ? null : Number(dias) } }); await voz.recargar(); return null; })}>{ocupado === 'voz' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}Leer ahora</button>
+          <a className={SECUNDARIO} href={`/api/organico/exportar?brand=${brandId}&alcance=${alcance}${alcance === 'cliente' || dias === 'todo' ? '' : `&dias=${dias}`}`} download title="Todos los comentarios de esta vista en un archivo para Excel o Sheets"><Download className="h-3.5 w-3.5" />Descargar todo</a>
         </div>}>
         {voz.cargando ? <Cargando /> : voz.error ? <Aviso>{voz.error}</Aviso> : voz.data?.lectura ? <CerebroVoz lectura={voz.data.lectura} /> : <Vacio>{alcance === 'cliente' ? 'Sube abajo tus reseñas o preguntas poscompra.' : 'Trae las cuentas y luego dale a "Leer ahora".'}</Vacio>}
       </Panel>
