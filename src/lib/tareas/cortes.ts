@@ -80,18 +80,28 @@ export async function partir(archivo: File, avance: (p: number) => void): Promis
   } finally { cerrar(v); URL.revokeObjectURL(url); }
 }
 
-/** Un cuadro por toma, para la línea de tiempo. Va entregando conforme salen. */
+/**
+ * Un cuadro por toma, para la línea de tiempo. Va entregando conforme salen.
+ * El video se baja completo primero: saltar dentro de un archivo remoto tarda
+ * segundos por cuadro y compite con el reproductor.
+ */
 export async function cuadros(url: string, tomas: { id: string; a: number; b: number }[], listo: (id: string, imagen: string) => void, sigue: () => boolean): Promise<void> {
-  const v = await abrir(url);
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('No pude bajar el video de referencia.');
+  const local = URL.createObjectURL(await r.blob());
   try {
-    const c = document.createElement('canvas'); c.width = 180; c.height = Math.round((180 * (v.videoHeight || 16)) / (v.videoWidth || 9));
-    const g = c.getContext('2d');
-    if (!g) return;
-    for (const t of tomas) {
-      if (!sigue()) return;
-      await ir(v, t.a + Math.min(0.4, (t.b - t.a) * 0.5));
-      g.drawImage(v, 0, 0, c.width, c.height);
-      listo(t.id, c.toDataURL('image/jpeg', 0.75));
-    }
-  } finally { cerrar(v); }
+    if (!sigue()) return;
+    const v = await abrir(local);
+    try {
+      const c = document.createElement('canvas'); c.width = 180; c.height = Math.round((180 * (v.videoHeight || 16)) / (v.videoWidth || 9));
+      const g = c.getContext('2d');
+      if (!g) return;
+      for (const t of tomas) {
+        if (!sigue()) return;
+        try { await ir(v, t.a + Math.min(0.4, (t.b - t.a) * 0.5)); } catch { continue; }
+        g.drawImage(v, 0, 0, c.width, c.height);
+        listo(t.id, c.toDataURL('image/jpeg', 0.75));
+      }
+    } finally { cerrar(v); }
+  } finally { URL.revokeObjectURL(local); }
 }

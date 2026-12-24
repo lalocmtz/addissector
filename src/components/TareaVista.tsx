@@ -54,7 +54,9 @@ function Mesa({ tarea, variante, quien, enviar, onError }: { tarea: TareaPublica
   const [repetir, setRepetir] = useState(true);
   const [lento, setLento] = useState(false);
   const [imagenes, setImagenes] = useState<Record<string, string>>({});
-  const hechas = useMemo(() => new Set(tarea.hechas), [tarea.hechas]);
+  // La palomita se pinta al tocarla; si no se guarda, se quita y sale el aviso.
+  const [marcas, setMarcas] = useState<Record<string, boolean>>({});
+  const hechas = useMemo(() => new Set(tomas.filter((x) => marcas[x.id] ?? tarea.hechas.includes(x.id)).map((x) => x.id)), [tomas, marcas, tarea.hechas]);
   const listas = tomas.filter((t) => hechas.has(t.id)).length;
   const pct = (s: number) => `${(s / total) * 100}%`;
 
@@ -102,6 +104,7 @@ function Mesa({ tarea, variante, quien, enviar, onError }: { tarea: TareaPublica
   const completo = () => { const v = video.current; if (!v) return; setRepetir(false); v.currentTime = 0; setActual(0); void v.play().catch(() => undefined); };
   const pausa = () => { const v = video.current; if (!v) return; if (v.paused) void v.play().catch(() => undefined); else v.pause(); };
   const mandar = (p: Pedido) => void enviar(p).catch((e: Error) => onError(e.message));
+  const marcar = (id: string, valor: boolean) => { setMarcas((m) => ({ ...m, [id]: valor })); enviar({ op: 'hecha', tomaId: id, valor }).catch((e: Error) => { setMarcas((m) => ({ ...m, [id]: !valor })); onError(e.message); }); };
   const t = tomas[actual] ?? tomas[0];
 
   const letrero = (x: Toma) => letrerosDe(variante, x);
@@ -144,7 +147,7 @@ function Mesa({ tarea, variante, quien, enviar, onError }: { tarea: TareaPublica
                     {quien === 'dueno' ? <Campo etiqueta={`Qué se ve en la toma ${i + 1}`} valor={x.se_ve} onGuardar={(v) => enviar({ op: 'toma', tomaId: x.id, se_ve: v })} clase="!px-2 !py-1" /> : <p className={`break-words text-sm ${hecha ? 'text-ink-4' : 'text-ink-2'}`}>{x.se_ve}</p>}
                   </div>
                   {quien === 'dueno' && i < tomas.length - 1 && <button title="Unir con la siguiente" aria-label={`Unir la toma ${i + 1} con la siguiente`} onClick={() => mandar({ op: 'unir', tomaId: x.id })} className="rounded p-1.5 text-ink-4 hover:text-ink"><Merge className="h-4 w-4" /></button>}
-                  <button role="checkbox" aria-checked={hecha} aria-label={`Toma ${i + 1} sustituida`} onClick={() => mandar({ op: 'hecha', tomaId: x.id, valor: !hecha })}
+                  <button role="checkbox" aria-checked={hecha} aria-label={`Toma ${i + 1} sustituida`} onClick={() => marcar(x.id, !hecha)}
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 ${hecha ? 'border-ok bg-ok text-on-accent' : 'border-line-strong bg-surface text-transparent hover:border-ok'}`}><Check className="h-4 w-4" /></button>
                 </li>
               );
