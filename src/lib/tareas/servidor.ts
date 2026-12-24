@@ -7,6 +7,8 @@ import { aplicar, conEntrega, normalizar, type Op, type Quien, type Tarea } from
 
 const COL = 'tareas';
 const MAX_ENTREGAS = 60;
+/** Al copiar un link desde un chat se le pegan asteriscos, puntos o espacios: se toma solo la llave. */
+export const limpiarToken = (x: string) => /^\W*([0-9a-f]{48})(?![0-9a-z])/i.exec((() => { try { return decodeURIComponent(x); } catch { return x; } })())?.[1].toLowerCase() ?? null;
 export const nuevoToken = () => randomBytes(24).toString('hex');
 
 export interface Fila { userId: string; tarea: Tarea; updated_at: string }
@@ -15,8 +17,9 @@ export async function leerTarea(sb: SupabaseClient, userId: string, id: string):
   const { data } = await sb.from('estudio_docs').select('data,updated_at').eq('user_id', userId).eq('col', COL).eq('id', id).eq('deleted', false).maybeSingle();
   return data ? { userId, tarea: normalizar(data.data), updated_at: data.updated_at as string } : null;
 }
-export async function leerPorToken(sb: SupabaseClient, token: string): Promise<Fila | null> {
-  if (!/^[0-9a-f]{48}$/.test(token)) return null;
+export async function leerPorToken(sb: SupabaseClient, crudo: string): Promise<Fila | null> {
+  const token = limpiarToken(crudo);
+  if (!token) return null;
   const { data } = await sb.from('estudio_docs').select('user_id,data,updated_at').eq('col', COL).eq('deleted', false).eq('data->>token', token).limit(1).maybeSingle();
   const t = data ? normalizar(data.data) : null;
   return data && t?.link_activo ? { userId: data.user_id as string, tarea: t, updated_at: data.updated_at as string } : null;
@@ -25,8 +28,9 @@ export async function leerPorToken(sb: SupabaseClient, token: string): Promise<F
 interface Lista { token: string; brand_id: string; editor: string; activo: boolean }
 const LISTAS = 'tareas_listas';
 const mismo = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-export async function leerLista(sb: SupabaseClient, token: string): Promise<{ editor: string; tareas: Tarea[] } | null> {
-  if (!/^[0-9a-f]{48}$/.test(token)) return null;
+export async function leerLista(sb: SupabaseClient, crudo: string): Promise<{ editor: string; tareas: Tarea[] } | null> {
+  const token = limpiarToken(crudo);
+  if (!token) return null;
   const { data } = await sb.from('estudio_docs').select('user_id,data').eq('col', LISTAS).eq('deleted', false).eq('data->>token', token).limit(1).maybeSingle();
   const l = data?.data as Lista | undefined;
   if (!data || !l?.activo || !l.editor?.trim()) return null;
