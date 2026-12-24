@@ -44,6 +44,7 @@ LA RÉPLICA (V1)
 LAS OTRAS VARIANTES
 - El cuerpo es el mismo, palabra por palabra. Solo cambia el hook: la primera frase o el primer letrero.
 - Cada hook entra por una razón distinta (duda, situación, objeción, deseo, contraste), dura lo mismo que el original y conecta con la frase que sigue.
+- Si el hook es una pregunta y lo que sigue la contesta ("¿te dolió?" y luego "No."), la respuesta también es parte del hook: cámbiala para que conteste de verdad la pregunta nueva, con un dato de la ficha si hace falta. Antes de entregar, lee cada hook seguido de lo que viene: si no tiene sentido, cámbialo.
 - "cambia": qué toma se pone al inicio en esa variante, en menos de 15 palabras. Si sirve la misma, escribe "misma toma".
 
 FORMATO
