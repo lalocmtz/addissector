@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { marcaDeSesion } from '@/lib/cerebro/servidor';
 import { guionesDe } from '@/lib/cerebro/guion';
-import { crearTarea, ejecutar, leerTarea, nuevoToken, type Pedido } from '@/lib/tareas/servidor';
+import { crearTarea, ejecutar, leerTarea, listasDe, nuevoToken, type Pedido } from '@/lib/tareas/servidor';
 import { desdeGuion, entregadas, normalizar } from '@/lib/tareas/tipos';
 import type { Tarea } from '@/lib/tareas/tipos';
 
@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
   if (error) return mal(error.message, 500);
   const tareas = (data ?? []).map((x) => ({ t: normalizar(x.data), updated_at: x.updated_at as string }));
   return NextResponse.json({
+    listas: await listasDe(m.sb, m.userId, m.brandId),
     nota: tareas.find((x) => x.t.nota)?.t.nota ?? '', editor: tareas.find((x) => x.t.editor)?.t.editor ?? '',
     tareas: tareas.map(({ t, updated_at }) => ({ id: t.id, titulo: t.titulo, estado: t.estado, editor: t.editor, entrega: t.entrega, duracion_s: t.duracion_s, tomas: t.tomas.length, variantes: t.variantes.length, entregadas: entregadas(t), referencia_url: t.referencia_url, updated_at })),
   });

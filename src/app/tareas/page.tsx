@@ -119,7 +119,7 @@ function Contenido() {
   const q = useSearchParams(), router = useRouter();
   const { me, activeBrand, activeBrandId, setActiveBrandId } = useMe();
   const id = q.get('id');
-  const { data, error, cargando, recargar } = useCarga<{ tareas: Resumen[]; nota: string; editor: string }>(activeBrandId && !id ? `/api/tareas?brand=${activeBrandId}` : null);
+  const { data, error, cargando, recargar } = useCarga<{ tareas: Resumen[]; listas: { editor: string; token: string }[]; nota: string; editor: string }>(activeBrandId && !id ? `/api/tareas?brand=${activeBrandId}` : null);
   const lista = [...(data?.tareas ?? [])].sort((a, b) => ORDEN.indexOf(a.estado) - ORDEN.indexOf(b.estado));
   return (
     <main className="min-h-screen flex-1">
@@ -129,6 +129,7 @@ function Contenido() {
           <div className="space-y-5">
             <h1 className="font-[family-name:var(--font-serif)] text-lg font-bold tracking-tight">Tareas</h1>
             <Nueva key={activeBrandId} brandId={activeBrandId} de={q.get('de') ?? ''} guion={q.get('guion') ?? ''} notaPrevia={data?.nota ?? ''} editorPrevio={data?.editor ?? ''} onLista={(x) => router.push(`/tareas?id=${x}`)} onTermino={() => void recargar()} />
+            {(data?.listas ?? []).map((l) => <Panel key={l.token} titulo={`Link de ${l.editor}`} pista={`Un solo link, sin cuenta, con todas las tareas asignadas a ${l.editor}. Las nuevas aparecen solas.`} accion={<CopyButton text={`${window.location.origin}/t/lista/${l.token}`} label="Copiar link" className="!border-accent !bg-accent-soft !text-accent" />}><a href={`/t/lista/${l.token}`} target="_blank" rel="noreferrer" className="text-xs text-accent">Ver lo que ve {l.editor}</a></Panel>)}
             {cargando ? <Cargando /> : error ? <Aviso>{error}</Aviso> : !lista.length ? <Vacio>Todavía no hay tareas. Sube el primer video arriba.</Vacio> : (
               <ul className="divide-y divide-line rounded-xl border border-line bg-surface">{lista.map((t) => (
                 <li key={t.id}><button onClick={() => router.push(`/tareas?id=${t.id}`)} className="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-surface-2">

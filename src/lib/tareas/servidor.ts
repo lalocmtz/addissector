@@ -21,6 +21,23 @@ export async function leerPorToken(sb: SupabaseClient, token: string): Promise<F
   const t = data ? normalizar(data.data) : null;
   return data && t?.link_activo ? { userId: data.user_id as string, tarea: t, updated_at: data.updated_at as string } : null;
 }
+/** Un solo link por editor y marca: abre la lista de sus tareas que tienen el link activo. */
+interface Lista { token: string; brand_id: string; editor: string; activo: boolean }
+const LISTAS = 'tareas_listas';
+const mismo = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export async function leerLista(sb: SupabaseClient, token: string): Promise<{ editor: string; tareas: Tarea[] } | null> {
+  if (!/^[0-9a-f]{48}$/.test(token)) return null;
+  const { data } = await sb.from('estudio_docs').select('user_id,data').eq('col', LISTAS).eq('deleted', false).eq('data->>token', token).limit(1).maybeSingle();
+  const l = data?.data as Lista | undefined;
+  if (!data || !l?.activo || !l.editor?.trim()) return null;
+  const { data: filas, error } = await sb.from('estudio_docs').select('data').eq('user_id', data.user_id).eq('col', COL).eq('deleted', false).eq('data->>brand_id', l.brand_id).limit(200);
+  if (error) throw new Error(error.message);
+  return { editor: l.editor, tareas: (filas ?? []).map((x) => normalizar(x.data)).filter((t) => t.link_activo && mismo(t.editor, l.editor)) };
+}
+export async function listasDe(sb: SupabaseClient, userId: string, brandId: string): Promise<{ editor: string; token: string }[]> {
+  const { data } = await sb.from('estudio_docs').select('data').eq('user_id', userId).eq('col', LISTAS).eq('deleted', false).eq('data->>brand_id', brandId);
+  return (data ?? []).map((x) => x.data as Lista).filter((l) => l.activo).map((l) => ({ editor: l.editor, token: l.token }));
+}
 export async function crearTarea(sb: SupabaseClient, userId: string, t: Tarea) {
   const { error } = await sb.from('estudio_docs').insert({ user_id: userId, col: COL, id: t.id, data: t, deleted: false, updated_at: new Date().toISOString() });
   if (error) throw new Error(error.message);
