@@ -239,6 +239,7 @@ export default function TareaVista({ tarea, quien, enviar, arriba }: { tarea: Ta
           <div className="grid gap-4 sm:grid-cols-2">
             {hook && <div className="space-y-1"><span className={rotulo}>Lo que se dice al inicio</span><Campo key={`h${v.id}`} etiqueta={`Hook de ${v.id}`} valor={hook} filas={2} onGuardar={(x) => enviar({ op: 'variante', id: v.id, campos: { hook: x } })} /></div>}
             {v.letreros.map((l, i) => delHook(v, l) && <div key={`${v.id}-${i}`} className="space-y-1"><span className={rotulo}>Letrero, {reloj(l.a)} a {reloj(l.b)}</span><Campo etiqueta={`Letrero del hook ${i + 1}`} valor={l.texto} filas={2} onGuardar={(x) => enviar({ op: 'letrero', id: v.id, i, campos: { texto: x } })} /></div>)}
+            {v.porque && <p className="text-xs text-ink-3 sm:col-span-2 sm:order-last">Por qué este hook: {v.porque}</p>}
             <div className="space-y-1"><span className={rotulo}>Con qué toma abre. Vacío: la misma del original</span><Campo key={`c${v.id}`} etiqueta={`Primera toma de ${v.id}`} valor={v.cambia} filas={2} onGuardar={(x) => enviar({ op: 'variante', id: v.id, campos: { cambia: x } })} /></div>
           </div>
         </Panel>

@@ -12,7 +12,7 @@ export interface Toma { id: string; a: number; b: number; se_ve: string }
 /** Un titular o letrero que se replica. Los subtítulos palabra por palabra no van aquí. */
 export interface Letrero { a: number; b: number; texto: string }
 /** Lo único que cambia entre variantes: el hook (hasta el segundo `hasta`), su primera toma y sus letreros. */
-export interface Variante { id: string; hook: string; hasta: number; cambia: string; guion: string; letreros: Letrero[] }
+export interface Variante { id: string; hook: string; hasta: number; cambia: string; guion: string; letreros: Letrero[]; /** A quién le habla y en qué ganador se apoya. Solo lo ve el dueño. */ porque?: string }
 export interface Entrega { id: string; url: string; nota: string; fecha: string; variante: string }
 export interface Tarea {
   id: string; brand_id: string; marca: string; creative_id: string; titulo: string; estado: Estado; editor: string; entrega: string; nota: string;
@@ -121,6 +121,8 @@ export function aplicar(t: Tarea, o: Op, quien: Quien, ctx: { id: string; ahora:
       if (cambia !== undefined || hook !== undefined) solo();
       return variante(o.id, (v) => {
         const n = { ...v };
+        // Un hook reescrito a mano ya no se apoya en lo que decía la nota.
+        if (typeof hook === 'string' && hook.trim() !== partes(v.guion)[0]) delete n.porque;
         if (typeof guion === 'string') n.guion = corto(guion, 8000);
         if (typeof cambia === 'string') n.cambia = corto(cambia, 400).trim();
         if (typeof hook === 'string') {
@@ -194,5 +196,5 @@ export function conEntrega(t: Tarea, e: Entrega): Tarea {
 export function publica(t: Tarea): TareaPublica {
   const { token, brand_id, creative_id, link_activo, ...p } = t;
   void token; void brand_id; void creative_id; void link_activo;
-  return p;
+  return { ...p, variantes: p.variantes.map(({ porque, ...v }) => { void porque; return v; }) };
 }

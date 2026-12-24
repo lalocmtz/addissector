@@ -2,6 +2,8 @@
 // El navegador ya subió el video y midió los cortes. Regresa la tarea lista.
 import { NextRequest, NextResponse } from 'next/server';
 import { fichaMarca } from '@/lib/cerebro/ficha';
+import { ganadoresDe } from '@/lib/cerebro/ganadores';
+import { leccionesDe } from '@/lib/cerebro/lecciones';
 import { errorClaro, marcaDeSesion } from '@/lib/cerebro/servidor';
 import { getGeminiKey } from '@/lib/gemini';
 import { escribir, mirar } from '@/lib/tareas/clonar';
@@ -22,15 +24,16 @@ export async function POST(req: NextRequest) {
   const apiKey = await getGeminiKey(m.sb, m.userId);
   if (!apiKey) return mal('Falta la clave de Gemini: guárdala en Meta → Barrido.');
   try {
-    const [{ data: blob, error }, ficha, { data: marca }] = await Promise.all([
-      m.sb.storage.from('creative-videos').download(b.path!), fichaMarca(m.sb, m.userId, m.brandId),
+    const [{ data: blob, error }, ficha, { data: marca }, ganadores, perdio] = await Promise.all([
+      m.sb.storage.from('creative-videos').download(b.path!), fichaMarca(m.sb, m.userId, m.brandId, ['miedos']),
       m.sb.from('brands').select('name').eq('id', m.brandId).maybeSingle(),
+      ganadoresDe(m.sb, m.brandId), leccionesDe(m.sb, m.userId, m.brandId, 'evitar', 8),
     ]);
     if (error || !blob) throw new Error('No encontré el video subido.');
     if (blob.size > 100 * 1024 * 1024) throw new Error('El video pasa de 100 MB.');
     const nombre = String(b.nombre ?? 'Video').slice(0, 160);
     const visto = await mirar({ bytes: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || 'video/mp4', apiKey, nombre, tomas });
-    const e = await escribir({ ficha, marca: String(marca?.name ?? ''), tomas, visto, variantes: Math.min(8, Math.max(1, Math.round(Number(b.variantes) || 5))), pedido: String(b.pedido ?? '').slice(0, 1000), id: () => crypto.randomUUID() });
+    const e = await escribir({ ficha, ganadores, evitar: perdio.map((l) => `- ${l.text.slice(0, 260)}${l.evidence ? ` (${l.evidence})` : ''}`).join('\n'), marca: String(marca?.name ?? ''), tomas, visto, variantes: Math.min(8, Math.max(1, Math.round(Number(b.variantes) || 5))), pedido: String(b.pedido ?? '').slice(0, 1000), id: () => crypto.randomUUID() });
     const t: Tarea = {
       id: crypto.randomUUID(), brand_id: m.brandId, marca: String(marca?.name ?? ''), creative_id: '', titulo: e.titulo, estado: 'por_hacer',
       editor: String(b.editor ?? '').trim().slice(0, 80), entrega: /^\d{4}-\d\d-\d\d$/.test(b.entrega ?? '') ? b.entrega! : '', nota: String(b.nota ?? '').trim().slice(0, 2000),
