@@ -31,6 +31,12 @@ export const tomaEn = (tomas: Toma[], t: number) => { let i = 0; for (let k = 0;
 /** Los letreros que se ven durante una toma, sin contar roces de menos de una décima. */
 export const letrerosDe = (v: Variante, t: Toma) => v.letreros.filter((l) => Math.min(l.b, t.b) - Math.max(l.a, t.a) > 0.1);
 export const enHook = (v: Variante, t: Toma) => Boolean(v.cambia) && t.a < v.hasta - 0.1;
+/** El hook hablado es el primer párrafo del guion; el resto es el cuerpo, igual en todas las variantes. */
+export const partes = (guion: string): [string, string] => { const m = guion.trim().match(/^([\s\S]*?)\n[ \t]*\n([\s\S]*)$/); return m ? [m[1].trim(), m[2].trim()] : [guion.trim(), '']; };
+/** Los letreros que son parte del hook: los que ya salieron cuando el hook termina. */
+export const delHook = (v: Variante, l: Letrero) => l.a <= v.hasta + 0.1;
+/** El nombre corto de la variante sale de lo que de verdad dice, para que nunca quede distinto al guion. */
+const conHook = (v: Variante): Variante => ({ ...v, hook: v.guion.trim() ? partes(v.guion)[0].replace(/\[(?!CONFIRMAR)[^\]]*\]\s*/g, '').replace(/Fil Ink/g, 'Feel Ink') : v.letreros.filter((l) => delHook(v, l)).map((l) => l.texto).join(' ') });
 export const entregadas = (t: Pick<Tarea, 'variantes' | 'entregas'>) => t.variantes.filter((v) => t.entregas.some((e) => e.variante === v.id)).length;
 export const porConfirmar = (t: Pick<Tarea, 'variantes'>) => t.variantes.filter((v) => /\[CONFIRMAR/i.test(`${v.guion} ${v.letreros.map((l) => l.texto).join(' ')}`)).map((v) => v.id);
 
@@ -71,8 +77,10 @@ export function normalizar(x: unknown): Tarea {
 export type Op =
   | { op: 'hecha'; tomaId: string; valor: boolean }
   | { op: 'toma'; tomaId: string; se_ve: string } | { op: 'unir'; tomaId: string } | { op: 'cortar'; t: number }
-  | { op: 'variante'; id: string; campos: Partial<Record<'guion' | 'cambia', string>> } | { op: 'letrero'; id: string; i: number; texto: string }
-  | { op: 'datos'; campos: Partial<Record<'titulo' | 'editor' | 'entrega' | 'nota', string>> }
+  | { op: 'variante'; id: string; campos: Partial<Record<'guion' | 'cambia' | 'hook', string>> }
+  | { op: 'variante_nueva'; desde: string } | { op: 'variante_borrar'; id: string } | { op: 'cuerpo'; id: string }
+  | { op: 'letrero'; id: string; i: number; campos: { texto?: string; a?: number; b?: number } } | { op: 'letrero_nuevo'; id: string } | { op: 'letrero_borrar'; id: string; i: number }
+  | { op: 'datos'; campos: Partial<Record<'titulo' | 'editor' | 'entrega' | 'nota' | 'subtitulos' | 'audio', string>> }
   | { op: 'estado'; estado: Estado } | { op: 'comentar'; texto: string }
   | { op: 'link'; activo: boolean };
 
@@ -83,6 +91,10 @@ const DEL_EDITOR: Estado[] = ['haciendo', 'revision'];
 export function aplicar(t: Tarea, o: Op, quien: Quien, ctx: { id: string; ahora: string }): Tarea {
   const solo = () => { if (quien !== 'dueno') throw new Error('Eso solo lo puede cambiar quien creó la tarea.'); };
   const indice = (id: string) => { const i = t.tomas.findIndex((x) => x.id === id); if (i < 0) throw new Error('Esa toma ya no existe. Recarga la página.'); return i; };
+  const variante = (id: string, f: (v: Variante) => Variante): Tarea => {
+    if (!t.variantes.some((v) => v.id === id)) throw new Error('Esa variante ya no existe. Recarga la página.');
+    return { ...t, variantes: t.variantes.map((v) => (v.id === id ? conHook(f(v)) : v)) };
+  };
   switch (o.op) {
     case 'hecha': {
       indice(o.tomaId);
@@ -105,17 +117,59 @@ export function aplicar(t: Tarea, o: Op, quien: Quien, ctx: { id: string; ahora:
       return { ...t, tomas: [...t.tomas.slice(0, i), { ...t.tomas[i], b: s }, { ...t.tomas[i], id: ctx.id, a: s }, ...t.tomas.slice(i + 1)] };
     }
     case 'variante': {
-      if (!t.variantes.some((v) => v.id === o.id)) throw new Error('Esa variante ya no existe. Recarga la página.');
-      const c: Partial<Variante> = {};
-      if (typeof o.campos?.guion === 'string') c.guion = corto(o.campos.guion, 8000);
-      if (typeof o.campos?.cambia === 'string') { solo(); c.cambia = corto(o.campos.cambia, 400); }
-      return { ...t, variantes: t.variantes.map((v) => (v.id === o.id ? { ...v, ...c } : v)) };
+      const { guion, cambia, hook } = o.campos ?? {};
+      if (cambia !== undefined || hook !== undefined) solo();
+      return variante(o.id, (v) => {
+        const n = { ...v };
+        if (typeof guion === 'string') n.guion = corto(guion, 8000);
+        if (typeof cambia === 'string') n.cambia = corto(cambia, 400).trim();
+        if (typeof hook === 'string') {
+          const frase = corto(hook, 1000).trim().replace(/\n\s*\n/g, '\n').replace(/Feel Ink/gi, 'Fil Ink');
+          if (!frase) throw new Error('El hook no puede quedar vacío.');
+          n.guion = [frase, partes(v.guion)[1]].filter(Boolean).join('\n\n');
+        }
+        return n;
+      });
     }
-    case 'letrero': solo(); return { ...t, variantes: t.variantes.map((v) => (v.id === o.id ? { ...v, letreros: v.letreros.map((l, i) => (i === o.i ? { ...l, texto: corto(o.texto, 400) } : l)).filter((l) => l.texto.trim()) } : v)) };
+    case 'variante_nueva': {
+      solo();
+      const base = t.variantes.find((v) => v.id === o.desde);
+      if (!base) throw new Error('Esa variante ya no existe. Recarga la página.');
+      if (t.variantes.length >= 12) throw new Error('Ya son 12 variantes.');
+      // Los números no se reciclan: una entrega vieja nunca cae en una variante nueva.
+      const usados = [...t.variantes.map((v) => v.id), ...t.entregas.map((e) => e.variante)].map((x) => Number(x.slice(1)) || 0);
+      return { ...t, variantes: [...t.variantes, { ...base, id: `V${Math.max(...usados) + 1}`, letreros: base.letreros.map((l) => ({ ...l })) }] };
+    }
+    case 'variante_borrar': {
+      solo();
+      if (t.variantes.length < 2) throw new Error('La tarea necesita al menos una variante.');
+      if (t.entregas.some((e) => e.variante === o.id)) throw new Error(`${o.id} ya tiene un video entregado, por eso no se puede quitar.`);
+      return { ...t, variantes: t.variantes.filter((v) => v.id !== o.id) };
+    }
+    case 'cuerpo': {
+      solo();
+      const cuerpo = partes(t.variantes.find((v) => v.id === o.id)?.guion ?? '')[1];
+      if (!cuerpo) throw new Error('Este guion no tiene cuerpo: separa el hook del resto con un renglón en blanco.');
+      return { ...t, variantes: t.variantes.map((v) => (v.guion.trim() ? { ...v, guion: `${partes(v.guion)[0]}\n\n${cuerpo}` } : v)) };
+    }
+    case 'letrero': {
+      solo();
+      return variante(o.id, (v) => {
+        const l = v.letreros[o.i];
+        if (!l) throw new Error('Ese letrero ya no existe. Recarga la página.');
+        const fin = t.tomas[t.tomas.length - 1]?.b ?? t.duracion_s, s = (x: unknown, antes: number) => (x === undefined ? antes : red(Math.min(fin, Math.max(0, Number(x)))));
+        const n = { a: s(o.campos?.a, l.a), b: s(o.campos?.b, l.b), texto: o.campos?.texto === undefined ? l.texto : corto(o.campos.texto, 400) };
+        if (!(n.b > n.a)) throw new Error('El letrero tiene que terminar después de empezar.');
+        if (!n.texto.trim()) throw new Error('El letrero no puede quedar vacío. Para quitarlo, usa el bote de basura.');
+        return { ...v, letreros: v.letreros.map((x, i) => (i === o.i ? n : x)) };
+      });
+    }
+    case 'letrero_nuevo': solo(); return variante(o.id, (v) => { if (v.letreros.length >= 40) throw new Error('Ya son 40 letreros.'); return { ...v, letreros: [...v.letreros, { a: 0, b: v.hasta || t.duracion_s, texto: 'Letrero nuevo' }] }; });
+    case 'letrero_borrar': solo(); return variante(o.id, (v) => ({ ...v, letreros: v.letreros.filter((_, i) => i !== o.i) }));
     case 'datos': {
       solo();
       const c: Record<string, string> = {};
-      for (const [k, n] of [['titulo', 160], ['editor', 80], ['entrega', 10], ['nota', 2000]] as const) if (typeof o.campos?.[k] === 'string') c[k] = corto(o.campos[k], n);
+      for (const [k, n] of [['titulo', 160], ['editor', 80], ['entrega', 10], ['nota', 2000], ['subtitulos', 200], ['audio', 200]] as const) if (typeof o.campos?.[k] === 'string') c[k] = corto(o.campos[k], n);
       return { ...t, ...c };
     }
     case 'estado': {

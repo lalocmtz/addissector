@@ -5,12 +5,12 @@
 // La misma pantalla para quien la crea (que además corrige) y para el editor.
 // =============================================================================
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Loader2, Merge, Pause, Play, Repeat, Scissors, Send, Upload } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Loader2, Merge, Pause, Play, Plus, Repeat, Scissors, Send, Trash2, Upload } from 'lucide-react';
 import { createBrowserClient } from '@/lib/supabase-browser';
 import CopyButton from './CopyButton';
 import { Aviso, CAMPO, fecha, Panel, PRIMARIO, SECUNDARIO } from './cerebro-ui';
 import { cuadros } from '@/lib/tareas/cortes';
-import { enHook, ESTADOS, letrerosDe, reloj, tomaEn, type Estado, type Quien, type TareaPublica, type Toma, type Variante } from '@/lib/tareas/tipos';
+import { delHook, enHook, ESTADOS, letrerosDe, partes, reloj, tomaEn, type Estado, type Quien, type TareaPublica, type Toma, type Variante } from '@/lib/tareas/tipos';
 import type { Pedido } from '@/lib/tareas/servidor';
 
 export type Enviar = (p: Pedido) => Promise<{ subida?: { path: string; token: string } }>;
@@ -199,6 +199,14 @@ export default function TareaVista({ tarea, quien, enviar, arriba }: { tarea: Ta
   const entregas = tarea.entregas.filter((e) => e.variante === v.id);
   const conVoz = tarea.variantes.some((x) => x.guion.trim());
 
+  const dueno = quien === 'dueno';
+  const cambiar = (id: string, p: Pedido) => hacer(id, () => enviar(p));
+  const nueva = () => hacer('nueva', async () => { await enviar({ op: 'variante_nueva', desde: v.id }); setCual(`V${Math.max(...[...tarea.variantes.map((x) => x.id), ...tarea.entregas.map((e) => e.variante)].map((x) => Number(x.slice(1)) || 0)) + 1}`); });
+  const quitar = () => { if (confirm(`¿Quitar ${v.id}? Se borran su hook y su guion.`)) void hacer('quitar', async () => { await enviar({ op: 'variante_borrar', id: v.id }); setCual(tarea.variantes.find((x) => x.id !== v.id)?.id ?? 'V1'); }); };
+  const [hook, cuerpo] = partes(v.guion);
+  const otras = tarea.variantes.some((x) => x.guion.trim() && partes(x.guion)[1] !== cuerpo);
+  const rotulo = 'block text-xs text-ink-3';
+
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -222,7 +230,19 @@ export default function TareaVista({ tarea, quien, enviar, arriba }: { tarea: Ta
             </button>
           );
         })}
+        {dueno && tarea.variantes.length < 12 && <button disabled={Boolean(ocupado)} onClick={() => void nueva()} className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 py-2.5 text-xs font-medium text-accent disabled:opacity-50"><Plus className="h-3.5 w-3.5" />Agregar variante</button>}
       </div>
+
+      {dueno && (
+        <Panel titulo={`Hook de ${v.id}`} pista="Se guarda solo. Lo que cambies aquí también cambia en el guion y en lo que ve tu editor."
+          accion={tarea.variantes.length > 1 ? <button className={SECUNDARIO} disabled={Boolean(ocupado)} onClick={quitar}><Trash2 className="h-3.5 w-3.5" />Quitar {v.id}</button> : undefined}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {hook && <div className="space-y-1"><span className={rotulo}>Lo que se dice al inicio</span><Campo key={`h${v.id}`} etiqueta={`Hook de ${v.id}`} valor={hook} filas={2} onGuardar={(x) => enviar({ op: 'variante', id: v.id, campos: { hook: x } })} /></div>}
+            {v.letreros.map((l, i) => delHook(v, l) && <div key={`${v.id}-${i}`} className="space-y-1"><span className={rotulo}>Letrero, {reloj(l.a)} a {reloj(l.b)}</span><Campo etiqueta={`Letrero del hook ${i + 1}`} valor={l.texto} filas={2} onGuardar={(x) => enviar({ op: 'letrero', id: v.id, i, campos: { texto: x } })} /></div>)}
+            <div className="space-y-1"><span className={rotulo}>Con qué toma abre. Vacío: la misma del original</span><Campo key={`c${v.id}`} etiqueta={`Primera toma de ${v.id}`} valor={v.cambia} filas={2} onGuardar={(x) => enviar({ op: 'variante', id: v.id, campos: { cambia: x } })} /></div>
+          </div>
+        </Panel>
+      )}
 
       <Mesa tarea={tarea} variante={v} quien={quien} enviar={enviar} onError={setError} />
 
@@ -231,19 +251,23 @@ export default function TareaVista({ tarea, quien, enviar, arriba }: { tarea: Ta
           {conVoz && (
             <Panel titulo={`Guion de ${v.id}`} pista={`Cópialo y pégalo en ElevenLabs.${/Fil Ink/.test(v.guion) ? ' “Fil Ink” es para que lo pronuncie bien; en pantalla se escribe Feel Ink.' : ''}`} accion={<CopyButton text={v.guion} label="Copiar guion" className="!border-accent !bg-accent !text-on-accent" />}>
               <Campo key={v.id} etiqueta={`Guion de ${v.id}`} valor={v.guion} filas={6} onGuardar={(x) => enviar({ op: 'variante', id: v.id, campos: { guion: x } })} />
+              {dueno && cuerpo && otras && <div className="mt-5 flex flex-wrap items-center gap-3"><button className={SECUNDARIO} disabled={Boolean(ocupado)} onClick={() => void cambiar('cuerpo', { op: 'cuerpo', id: v.id })}>Usar este cuerpo en todas</button><span className="text-xs text-ink-3">El cuerpo no es igual en todas las variantes. Cada una conserva su hook.</span></div>}
             </Panel>
           )}
-          {v.letreros.length > 0 && (
-            <Panel titulo={`Letreros de ${v.id}`} accion={<CopyButton text={v.letreros.map((l) => l.texto).join('\n\n')} label="Copiar todos" className={COPIA} />}>
+          {(v.letreros.length > 0 || dueno) && (
+            <Panel titulo={`Letreros de ${v.id}`} accion={<div className="flex gap-2">{dueno && <button className={SECUNDARIO} disabled={Boolean(ocupado)} onClick={() => void cambiar('letrero', { op: 'letrero_nuevo', id: v.id })}><Plus className="h-3.5 w-3.5" />Agregar</button>}{v.letreros.length > 0 && <CopyButton text={v.letreros.map((l) => l.texto).join('\n\n')} label="Copiar todos" className={COPIA} />}</div>}>
+              {!v.letreros.length && <p className="text-xs text-ink-3">Este video no lleva letreros.</p>}
               <ul className="divide-y divide-line">{v.letreros.map((l, i) => (
-                <li key={`${v.id}-${i}-${l.a}`} className="flex items-start gap-3 py-2.5">
-                  <span className="w-24 shrink-0 pt-1.5 text-xs tabular-nums text-ink-3">{reloj(l.a)} a {reloj(l.b)}</span>
-                  <div className="min-w-0 flex-1">{quien === 'dueno' ? <Campo etiqueta={`Letrero ${i + 1}`} valor={l.texto} onGuardar={(x) => enviar({ op: 'letrero', id: v.id, i, texto: x })} clase="!px-2 !py-1" /> : <p className="whitespace-pre-wrap break-words pt-1 text-sm font-medium text-ink">{l.texto}</p>}</div>
+                <li key={`${v.id}-${i}`} className={`flex items-start gap-3 py-2.5 ${dueno ? 'flex-wrap sm:flex-nowrap' : ''}`}>
+                  {dueno ? <span className="flex shrink-0 items-center gap-1 text-xs text-ink-3">{(['a', 'b'] as const).map((k) => <input key={`${k}${l[k]}`} type="number" step="0.1" min="0" aria-label={`Letrero ${i + 1}, segundo en que ${k === 'a' ? 'aparece' : 'se va'}`} defaultValue={l[k]} onBlur={(e) => { const n = Number(e.target.value), campo = e.target; if (e.target.value === '' || !Number.isFinite(n)) campo.value = String(l[k]); else if (n !== l[k]) void enviar({ op: 'letrero', id: v.id, i, campos: { [k]: n } }).catch((x: Error) => { campo.value = String(l[k]); setError(x.message); }); }} className={`${CAMPO} !w-[4.25rem] !px-2 !py-1 !text-xs tabular-nums`} />)}s</span> : <span className="w-24 shrink-0 pt-1.5 text-xs tabular-nums text-ink-3">{reloj(l.a)} a {reloj(l.b)}</span>}
+                  <div className={dueno ? 'order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0' : 'min-w-0 flex-1'}>{quien === 'dueno' ? <Campo etiqueta={`Letrero ${i + 1}`} valor={l.texto} onGuardar={(x) => enviar({ op: 'letrero', id: v.id, i, campos: { texto: x } })} clase="!px-2 !py-1" /> : <p className="whitespace-pre-wrap break-words pt-1 text-sm font-medium text-ink">{l.texto}</p>}</div>
                   <CopyButton text={l.texto} className={COPIA} />
+                  {dueno && <button aria-label={`Quitar el letrero ${i + 1}`} title="Quitar" disabled={Boolean(ocupado)} onClick={() => void cambiar('letrero', { op: 'letrero_borrar', id: v.id, i })} className="rounded p-1.5 text-ink-4 hover:text-danger"><Trash2 className="h-4 w-4" /></button>}
                 </li>))}</ul>
             </Panel>
           )}
-          {(tarea.subtitulos || tarea.audio) && <dl className="space-y-1 text-sm text-ink-2">{tarea.subtitulos && <div><dt className="inline text-ink-3">Subtítulos: </dt><dd className="inline">{tarea.subtitulos}</dd></div>}{tarea.audio && <div><dt className="inline text-ink-3">Audio: </dt><dd className="inline">{tarea.audio}</dd></div>}</dl>}
+          {dueno && <Panel titulo="Subtítulos y audio" pista="Iguales para todas las variantes."><div className="grid gap-4 sm:grid-cols-2">{(['subtitulos', 'audio'] as const).map((k) => <div key={k} className="space-y-1"><span className={rotulo}>{k === 'audio' ? 'Audio' : 'Subtítulos'}</span><Campo etiqueta={k === 'audio' ? 'Audio' : 'Subtítulos'} valor={tarea[k]} filas={2} onGuardar={(x) => enviar({ op: 'datos', campos: { [k]: x } })} /></div>)}</div></Panel>}
+          {!dueno && (tarea.subtitulos || tarea.audio) && <dl className="space-y-1 text-sm text-ink-2">{tarea.subtitulos && <div><dt className="inline text-ink-3">Subtítulos: </dt><dd className="inline">{tarea.subtitulos}</dd></div>}{tarea.audio && <div><dt className="inline text-ink-3">Audio: </dt><dd className="inline">{tarea.audio}</dd></div>}</dl>}
         </div>
 
         <div className="min-w-0 space-y-5">
