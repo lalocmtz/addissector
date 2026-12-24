@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 export const maxDuration = 120;
 type Ctx = { params: Promise<{ token: string }> };
 const nada = () => NextResponse.json({ error: 'Este link ya no está activo. Pide uno nuevo.' }, { status: 404 });
-const PERMITIDOS = ['toma', 'agregar', 'quitar', 'mover', 'estado', 'comentar', 'audio', 'subida', 'entregar'];
+const PERMITIDOS = ['hecha', 'variante', 'estado', 'comentar', 'subida', 'entregar'];
 
 export async function GET(_: NextRequest, { params }: Ctx) {
   const f = await leerPorToken(getSupabase(), (await params).token);

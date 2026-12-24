@@ -1,37 +1,39 @@
 'use client';
 // =============================================================================
-// Una tarea de edición. La misma pantalla para quien la crea y para el editor:
-// a un lado el video original, al otro qué poner en cada toma, listo para copiar.
+// Una tarea de clonado, como mesa de edición: el original partido en tomas sobre
+// una línea de tiempo, el guion para copiar y un lugar de entrega por variante.
+// La misma pantalla para quien la crea (que además corrige) y para el editor.
 // =============================================================================
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, AudioLines, Download, Loader2, Play, Plus, Send, Trash2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, Loader2, Merge, Pause, Play, Repeat, Scissors, Send, Upload } from 'lucide-react';
 import { createBrowserClient } from '@/lib/supabase-browser';
 import CopyButton from './CopyButton';
 import { Aviso, CAMPO, fecha, Panel, PRIMARIO, SECUNDARIO } from './cerebro-ui';
-import { ESTADOS, guionCompleto, segundos, textosPantalla, vozCompleta, type Estado, type Quien, type TareaPublica, type TomaTarea } from '@/lib/tareas/tipos';
+import { cuadros } from '@/lib/tareas/cortes';
+import { enHook, ESTADOS, letrerosDe, reloj, tomaEn, type Estado, type Quien, type TareaPublica, type Toma, type Variante } from '@/lib/tareas/tipos';
 import type { Pedido } from '@/lib/tareas/servidor';
 
 export type Enviar = (p: Pedido) => Promise<{ subida?: { path: string; token: string } }>;
+const PX_POR_SEGUNDO = 46;
 const COPIA = '!px-2.5 !py-1.5 !bg-surface !text-accent';
-const reloj = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const CONTROL = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink-2 hover:border-line-strong disabled:opacity-40';
 
 /** Se guarda solo al dejar de escribir. Mientras se escribe, lo que llega del servidor no lo pisa. */
-function Campo({ valor, etiqueta, placeholder, onGuardar, filas = 2, clase = '' }: { valor: string; etiqueta: string; placeholder?: string; onGuardar: (v: string) => Promise<void>; filas?: number; clase?: string }) {
+function Campo({ valor, etiqueta, onGuardar, filas = 1, clase = '' }: { valor: string; etiqueta: string; onGuardar: (v: string) => Promise<unknown>; filas?: number; clase?: string }) {
   const [borrador, setBorrador] = useState<string | null>(null);
   const [estado, setEstado] = useState<'' | 'guardando' | 'error'>('');
-  const reloj = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const v = borrador ?? valor;
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
   const guardar = async (x: string) => {
-    if (reloj.current) clearTimeout(reloj.current);
+    if (espera.current) clearTimeout(espera.current);
     if (x === valor) { setBorrador(null); setEstado(''); return; }
     setEstado('guardando');
     try { await onGuardar(x); setBorrador((b) => (b === x ? null : b)); setEstado(''); } catch { setEstado('error'); }
   };
-  useEffect(() => () => { if (reloj.current) clearTimeout(reloj.current); }, []);
+  useEffect(() => () => { if (espera.current) clearTimeout(espera.current); }, []);
   return (
     <span className="relative block">
-      <textarea aria-label={etiqueta} rows={filas} value={v} placeholder={placeholder}
-        onChange={(e) => { const x = e.target.value; setBorrador(x); if (reloj.current) clearTimeout(reloj.current); reloj.current = setTimeout(() => void guardar(x), 1200); }}
+      <textarea aria-label={etiqueta} rows={filas} value={borrador ?? valor}
+        onChange={(e) => { const x = e.target.value; setBorrador(x); if (espera.current) clearTimeout(espera.current); espera.current = setTimeout(() => void guardar(x), 1200); }}
         onBlur={() => { if (borrador != null) void guardar(borrador); }}
         className={`${CAMPO} resize-y leading-relaxed [field-sizing:content] ${clase}`} />
       {estado && <span role="status" className={`absolute -bottom-4 right-1 text-[10px] ${estado === 'error' ? 'text-danger' : 'text-ink-4'}`}>{estado === 'error' ? 'No se guardó' : 'Guardando…'}</span>}
@@ -39,64 +41,147 @@ function Campo({ valor, etiqueta, placeholder, onGuardar, filas = 2, clase = '' 
   );
 }
 
-function Toma({ t, i, total, enviar, ver, quien, conVoz }: { t: TomaTarea; i: number; total: number; enviar: Enviar; ver: (s: number) => void; quien: Quien; conVoz: boolean }) {
-  const [audio, setAudio] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const g = (k: 'tiempo' | 'se_ve' | 'se_dice' | 'texto_pantalla' | 'nota') => async (v: string) => { await enviar({ op: 'toma', tomaId: t.id, campos: { [k]: v } }); };
-  const generar = async () => { setAudio(true); setError(null); try { await enviar({ op: 'audio', tomaId: t.id }); } catch (e) { setError(e instanceof Error ? e.message : 'Error'); } finally { setAudio(false); } };
-  const mover = (p: Pedido) => void enviar(p).catch((e: Error) => setError(e.message));
+/** Los links de una nota se pueden abrir. */
+function Nota({ texto }: { texto: string }) {
+  return <p className="max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-2">{texto.split(/(https?:\/\/\S+)/g).map((x, i) => (/^https?:\/\//.test(x) ? <a key={i} href={x} target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2">{x.replace(/^https?:\/\/(www\.|next\.)?/, '').split('/')[0]}</a> : x))}</p>;
+}
+
+function Mesa({ tarea, variante, quien, enviar, onError }: { tarea: TareaPublica; variante: Variante; quien: Quien; enviar: Enviar; onError: (m: string) => void }) {
+  const { tomas, duracion_s: total, referencia_url: url } = tarea;
+  const video = useRef<HTMLVideoElement>(null), aguja = useRef<HTMLDivElement>(null), tira = useRef<HTMLDivElement>(null), lista = useRef<HTMLOListElement>(null);
+  const [actual, setActual] = useState(0);
+  const [tocando, setTocando] = useState(false);
+  const [repetir, setRepetir] = useState(true);
+  const [lento, setLento] = useState(false);
+  const [imagenes, setImagenes] = useState<Record<string, string>>({});
+  const hechas = useMemo(() => new Set(tarea.hechas), [tarea.hechas]);
+  const listas = tomas.filter((t) => hechas.has(t.id)).length;
+  const pct = (s: number) => `${(s / total) * 100}%`;
+
+  // Los cuadros salen del mismo video. Si se unen o cortan tomas, se vuelven a sacar.
+  const huella = tomas.map((t) => `${t.id}:${t.a}:${t.b}`).join('|');
+  const paraCuadros = useRef(tomas);
+  useEffect(() => { paraCuadros.current = tomas; }, [tomas]);
+  useEffect(() => {
+    if (!url) return;
+    let vivo = true;
+    void cuadros(url, paraCuadros.current, (id, im) => { if (vivo) setImagenes((x) => ({ ...x, [id]: im })); }, () => vivo).catch(() => undefined);
+    return () => { vivo = false; };
+  }, [url, huella]);
+
+  const pintar = useCallback((s: number) => { if (aguja.current) aguja.current.style.left = `${(s / total) * 100}%`; }, [total]);
+  const mostrar = useCallback((i: number) => {
+    const fila = lista.current?.children[i] as HTMLElement | undefined;
+    if (fila && lista.current) lista.current.scrollTo({ top: fila.offsetTop - lista.current.clientHeight / 3, behavior: 'smooth' });
+    if (tira.current) tira.current.scrollTo({ left: (tomas[i].a / total) * tira.current.scrollWidth - tira.current.clientWidth / 3, behavior: 'smooth' });
+  }, [tomas, total]);
+
+  useEffect(() => {
+    if (!tocando) return;
+    let cuadro = 0;
+    const paso = () => {
+      const v = video.current;
+      if (v) {
+        const t = tomas[actual];
+        if (repetir && t && (v.currentTime >= t.b - 0.03 || v.currentTime < t.a - 0.3)) v.currentTime = t.a + 0.01;
+        else { const i = tomaEn(tomas, v.currentTime); if (i !== actual && !repetir) { setActual(i); mostrar(i); } }
+        pintar(v.currentTime);
+      }
+      cuadro = requestAnimationFrame(paso);
+    };
+    cuadro = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(cuadro);
+  }, [tocando, repetir, actual, tomas, pintar, mostrar]);
+
+  const irA = (i: number, tocar = true) => {
+    const v = video.current, t = tomas[i];
+    if (!v || !t) return;
+    setActual(i); mostrar(i); v.currentTime = t.a + 0.01; pintar(t.a);
+    if (tocar) { setRepetir(true); void v.play().catch(() => undefined); }
+  };
+  const completo = () => { const v = video.current; if (!v) return; setRepetir(false); v.currentTime = 0; setActual(0); void v.play().catch(() => undefined); };
+  const pausa = () => { const v = video.current; if (!v) return; if (v.paused) void v.play().catch(() => undefined); else v.pause(); };
+  const mandar = (p: Pedido) => void enviar(p).catch((e: Error) => onError(e.message));
+  const t = tomas[actual] ?? tomas[0];
+
+  const letrero = (x: Toma) => letrerosDe(variante, x);
   return (
-    <li className="space-y-3 py-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-ink">{i + 1}</span>
-        <input aria-label={`Tiempo de la toma ${i + 1}`} key={t.tiempo} defaultValue={t.tiempo} onBlur={(e) => { if (e.target.value !== t.tiempo) mover({ op: 'toma', tomaId: t.id, campos: { tiempo: e.target.value } }); }} className="w-28 rounded-md border border-line bg-canvas px-2 py-1 font-mono text-xs tabular-nums text-ink outline-none focus:border-accent" />
-        <span className="text-xs text-ink-3">{t.funcion}</span>
-        <span className="ml-auto flex">
-          <button aria-label="Subir toma" disabled={i === 0} onClick={() => mover({ op: 'mover', tomaId: t.id, a: -1 })} className="rounded p-1.5 text-ink-4 hover:text-ink disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
-          <button aria-label="Bajar toma" disabled={i === total - 1} onClick={() => mover({ op: 'mover', tomaId: t.id, a: 1 })} className="rounded p-1.5 text-ink-4 hover:text-ink disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
-          <button aria-label="Agregar una toma después" onClick={() => mover({ op: 'agregar', despues: t.id })} className="rounded p-1.5 text-ink-4 hover:text-accent"><Plus className="h-4 w-4" /></button>
-          <button aria-label="Quitar toma" onClick={() => { if (confirm('¿Quitar esta toma?')) mover({ op: 'quitar', tomaId: t.id }); }} className="rounded p-1.5 text-ink-4 hover:text-danger"><Trash2 className="h-4 w-4" /></button>
-        </span>
-      </div>
-      {t.original && (
-        <div className="flex items-start gap-2 text-xs text-ink-3">
-          <button onClick={() => ver(segundos(t.tiempo)[0])} className="inline-flex shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 py-1 text-accent"><Play className="h-3 w-3" />Ver</button>
-          <p className="min-w-0 break-words pt-1"><span className="text-ink-4">En el original: </span>{t.original}</p>
+    <section aria-label="Línea de tiempo" className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="grid lg:grid-cols-[19rem_minmax(0,1fr)]">
+        <div className="border-b border-line p-4 lg:border-b-0 lg:border-r">
+          <video ref={video} src={url} playsInline preload="auto" onClick={pausa} onPlay={() => setTocando(true)} onPause={() => setTocando(false)}
+            onTimeUpdate={(e) => pintar(e.currentTarget.currentTime)} className="mx-auto max-h-[24rem] rounded-lg bg-surface-2 lg:max-h-[27rem]" />
+          {t && <p className="mt-3 text-center text-sm font-semibold tabular-nums text-ink">Toma {actual + 1} de {tomas.length} <span className="font-normal text-ink-3">del {reloj(t.a)} al {reloj(t.b)}</span></p>}
+          <div className="mt-2 grid grid-cols-[2.25rem_1fr_2.25rem] gap-2">
+            <button aria-label="Toma anterior" className={CONTROL} disabled={actual === 0} onClick={() => irA(actual - 1)}><ChevronLeft className="h-4 w-4" /></button>
+            <button className={CONTROL} onClick={() => { if (tocando && repetir) pausa(); else irA(actual); }}>{tocando && repetir ? <Pause className="h-3.5 w-3.5" /> : <Repeat className="h-3.5 w-3.5" />}{tocando && repetir ? 'Pausar' : 'Repetir esta toma'}</button>
+            <button aria-label="Toma siguiente" className={CONTROL} disabled={actual >= tomas.length - 1} onClick={() => irA(actual + 1)}><ChevronRight className="h-4 w-4" /></button>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button className={CONTROL} onClick={completo}><Play className="h-3.5 w-3.5" />Ver completo</button>
+            <button aria-pressed={lento} className={`${CONTROL} ${lento ? '!border-accent !bg-accent-soft !text-accent' : ''}`} onClick={() => { const n = !lento; setLento(n); if (video.current) video.current.playbackRate = n ? 0.5 : 1; }}>Lento</button>
+          </div>
+          {quien === 'dueno' && <button className={`${CONTROL} mt-2 w-full`} onClick={() => { const v = video.current; if (v) { v.pause(); mandar({ op: 'cortar', t: v.currentTime }); } }}><Scissors className="h-3.5 w-3.5" />Cortar donde está el video</button>}
         </div>
-      )}
-      <div className="grid gap-x-4 gap-y-5 md:grid-cols-2">
-        <div><p className="mb-1 text-xs text-ink-4">Qué poner</p><Campo etiqueta="Qué poner" valor={t.se_ve} onGuardar={g('se_ve')} filas={3} /></div>
-        <div>
-          <div className="mb-1 flex min-h-7 items-center justify-between gap-2"><p className="text-xs text-ink-4">Voz</p>{t.se_dice && <CopyButton text={t.se_dice} className={COPIA} />}</div>
-          <Campo etiqueta="Voz" valor={t.se_dice} placeholder="Sin voz" onGuardar={g('se_dice')} filas={3} clase="font-medium" />
+
+        <div className="flex min-w-0 flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <h2 className="text-sm font-semibold text-ink">Sustituye cada toma</h2>
+            <p className="text-xs tabular-nums text-ink-3">{listas} de {tomas.length} listas</p>
+          </div>
+          <ol ref={lista} className="relative max-h-[32rem] divide-y divide-line overflow-y-auto lg:max-h-[33rem]">
+            {tomas.map((x, i) => {
+              const hecha = hechas.has(x.id), esta = i === actual, hook = enHook(variante, x);
+              return (
+                <li key={x.id} aria-current={esta || undefined} className={`flex items-center gap-3 px-4 py-2.5 ${esta ? 'bg-accent-soft' : ''}`}>
+                  <button onClick={() => irA(i)} aria-label={`Ver la toma ${i + 1}`} className="relative h-[5.5rem] w-[3.1rem] shrink-0 overflow-hidden rounded-md bg-surface-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {imagenes[x.id] ? <img src={imagenes[x.id]} alt="" className={`h-full w-full object-cover ${hecha ? 'opacity-40' : ''}`} /> : <span className="flex h-full items-center justify-center text-xs text-ink-4">{i + 1}</span>}
+                  </button>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-sm font-semibold tabular-nums text-ink">{reloj(x.a)} a {reloj(x.b)} <span className="ml-1 text-xs font-normal text-ink-3">{(x.b - x.a).toFixed(1)} s</span></p>
+                    {hook && i === 0 && <p className="text-sm text-accent">En {variante.id}: {variante.cambia}</p>}
+                    {quien === 'dueno' ? <Campo etiqueta={`Qué se ve en la toma ${i + 1}`} valor={x.se_ve} onGuardar={(v) => enviar({ op: 'toma', tomaId: x.id, se_ve: v })} clase="!px-2 !py-1" /> : <p className={`break-words text-sm ${hecha ? 'text-ink-4' : 'text-ink-2'}`}>{x.se_ve}</p>}
+                  </div>
+                  {quien === 'dueno' && i < tomas.length - 1 && <button title="Unir con la siguiente" aria-label={`Unir la toma ${i + 1} con la siguiente`} onClick={() => mandar({ op: 'unir', tomaId: x.id })} className="rounded p-1.5 text-ink-4 hover:text-ink"><Merge className="h-4 w-4" /></button>}
+                  <button role="checkbox" aria-checked={hecha} aria-label={`Toma ${i + 1} sustituida`} onClick={() => mandar({ op: 'hecha', tomaId: x.id, valor: !hecha })}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 ${hecha ? 'border-ok bg-ok text-on-accent' : 'border-line-strong bg-surface text-transparent hover:border-ok'}`}><Check className="h-4 w-4" /></button>
+                </li>
+              );
+            })}
+          </ol>
         </div>
-        <div>
-          <div className="mb-1 flex min-h-7 items-center justify-between gap-2"><p className="text-xs text-ink-4">Texto en pantalla</p>{t.texto_pantalla && <CopyButton text={t.texto_pantalla} className={COPIA} />}</div>
-          <Campo etiqueta="Texto en pantalla" valor={t.texto_pantalla} placeholder="Ninguno" onGuardar={g('texto_pantalla')} filas={1} />
+      </div>
+
+      <div ref={tira} className="overflow-x-auto border-t border-line bg-inset px-4 pb-4 pt-3">
+        <div className="relative" style={{ minWidth: `${Math.round(total * PX_POR_SEGUNDO)}px` }}>
+          <div className="relative h-4 text-[10px] tabular-nums text-ink-3">{Array.from({ length: Math.floor(total / 2) + 1 }, (_, k) => k * 2).filter((s) => s < total - 0.5).map((s) => <span key={s} className="absolute" style={{ left: pct(s) }}>{s} s</span>)}</div>
+          <div className="relative h-20">
+            {tomas.map((x, i) => (
+              <button key={x.id} onClick={() => irA(i)} aria-label={`Toma ${i + 1}, del ${reloj(x.a)} al ${reloj(x.b)}`} style={{ left: pct(x.a), width: `calc(${pct(x.b - x.a)} - 2px)`, backgroundImage: imagenes[x.id] ? `url(${imagenes[x.id]})` : undefined }}
+                className={`absolute inset-y-0 overflow-hidden rounded bg-surface-2 bg-cover bg-center ${i === actual ? 'z-10 outline outline-2 outline-accent' : ''}`}>
+                {hechas.has(x.id) && <span className="absolute inset-0 flex items-center justify-center bg-ok/60 text-on-accent"><Check className="h-4 w-4" /></span>}
+              </button>
+            ))}
+          </div>
+          {variante.letreros.length > 0 && (
+            <div className="relative mt-1 h-7">{variante.letreros.map((l, i) => <span key={i} title={l.texto} style={{ left: pct(l.a), width: `calc(${pct(l.b - l.a)} - 2px)`, top: variante.letreros.some((m, k) => k < i && m.b > l.a + 0.1 && m.a < l.b - 0.1) ? '50%' : 0 }} className="absolute h-3 truncate rounded-sm bg-accent px-1 text-[9px] leading-3 text-on-accent">{l.texto.replace(/\n/g, ' ')}</span>)}</div>
+          )}
+          <div ref={aguja} aria-hidden className="pointer-events-none absolute bottom-0 top-3 z-20 w-0.5 bg-danger" style={{ left: 0 }} />
         </div>
-        <div><p className="mb-1 flex min-h-7 items-center text-xs text-ink-4">Nota</p><Campo etiqueta="Nota" valor={t.nota} placeholder={quien === 'dueno' ? 'Indicación para esta toma' : 'Sin nota'} onGuardar={g('nota')} filas={1} /></div>
       </div>
-      {error && <Aviso onClose={() => setError(null)}>{error}</Aviso>}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        {conVoz && t.se_dice && <button className={SECUNDARIO} disabled={audio} onClick={() => void generar()}>{audio ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AudioLines className="h-3.5 w-3.5" />}{t.audio ? 'Rehacer solo esta voz' : 'Audio solo de esta toma'}</button>}
-        {t.audio && <audio src={t.audio.url} controls preload="none" className="h-8 max-w-60" />}
-        {t.audio && t.audio.texto !== t.se_dice.trim() && <span className="text-warn">La voz cambió después de este audio.</span>}
-        {t.prompt_video && <details className="w-full"><summary className="cursor-pointer text-accent">Prompt para generar esta toma con IA</summary><div className="mt-2 flex items-start gap-2 rounded-lg bg-inset p-3"><p className="min-w-0 flex-1 break-words text-ink-2">{t.prompt_video}</p><CopyButton text={t.prompt_video} className={COPIA} /></div></details>}
-      </div>
-    </li>
+      {t && letrero(t).length > 0 && <p className="border-t border-line px-4 py-2.5 text-sm text-ink-2"><span className="text-ink-3">Letrero en esta toma: </span>{letrero(t).map((l) => l.texto.replace(/\n/g, ' ')).join(' / ')}</p>}
+    </section>
   );
 }
 
-export default function TareaVista({ tarea, quien, enviar, arriba, vozPanel }: { tarea: TareaPublica; quien: Quien; enviar: Enviar; arriba?: React.ReactNode; vozPanel?: React.ReactNode }) {
-  const video = useRef<HTMLVideoElement>(null);
+export default function TareaVista({ tarea, quien, enviar, arriba }: { tarea: TareaPublica; quien: Quien; enviar: Enviar; arriba?: React.ReactNode }) {
   const archivo = useRef<HTMLInputElement>(null);
+  const [cual, setCual] = useState('V1');
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [comentario, setComentario] = useState('');
-  const [notaEntrega, setNotaEntrega] = useState('');
-  const voz = vozCompleta(tarea), textos = textosPantalla(tarea);
-  const escala = tarea.duracion_original && tarea.duracion_s ? tarea.duracion_original / tarea.duracion_s : 1;
-  const ver = (s: number) => { const v = video.current; if (!v) return; v.currentTime = s * escala; void v.play().catch(() => undefined); v.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  const v = tarea.variantes.find((x) => x.id === cual) ?? tarea.variantes[0];
   const hacer = async (id: string, f: () => Promise<unknown>) => { setOcupado(id); setError(null); try { await f(); } catch (e) { setError(e instanceof Error ? e.message : 'Error'); } finally { setOcupado(null); } };
   const estado = (e: Estado) => hacer(`e-${e}`, () => enviar({ op: 'estado', estado: e }));
   const entregar = (f: File) => hacer('entrega', async () => {
@@ -105,88 +190,73 @@ export default function TareaVista({ tarea, quien, enviar, arriba, vozPanel }: {
     if (!subida) throw new Error('No pude preparar la subida.');
     const r = await createBrowserClient().storage.from('creative-videos').uploadToSignedUrl(subida.path, subida.token, f, { contentType: f.type || undefined });
     if (r.error) throw new Error(r.error.message);
-    await enviar({ op: 'entregar', path: subida.path, nota: notaEntrega }); setNotaEntrega('');
+    await enviar({ op: 'entregar', path: subida.path, variante: v.id });
   });
+  if (!v) return <Aviso>Esta tarea no tiene variantes.</Aviso>;
+  const entregas = tarea.entregas.filter((e) => e.variante === v.id);
+  const conVoz = tarea.variantes.some((x) => x.guion.trim());
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="break-words font-[family-name:var(--font-serif)] text-xl font-bold tracking-tight text-ink">{tarea.titulo}</h1>
-          <p className="mt-1 text-sm text-ink-3">{tarea.marca} · {tarea.duracion_s} s · {ESTADOS[tarea.estado]}{tarea.editor ? ` · ${tarea.editor}` : ''}{tarea.entrega ? ` · entrega ${fecha(`${tarea.entrega}T12:00:00-06:00`)}` : ''}</p>
+          <p className="mt-1 text-sm text-ink-3">{ESTADOS[tarea.estado]}{tarea.entrega ? `, entrega ${fecha(`${tarea.entrega}T12:00:00-06:00`)}` : ''}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <CopyButton text={guionCompleto(tarea)} label="Copiar guion completo" className="!bg-surface !text-accent" />
-          {quien === 'editor' && ['por_hacer', 'cambios'].includes(tarea.estado) && <button className={PRIMARIO} disabled={Boolean(ocupado)} onClick={() => void estado('haciendo')}>Empezar a editar</button>}
-          {quien === 'dueno' && tarea.estado === 'revision' && <><button className={SECUNDARIO} disabled={Boolean(ocupado)} onClick={() => void estado('cambios')}>Pedir cambios</button><button className={PRIMARIO} disabled={Boolean(ocupado)} onClick={() => void estado('aprobada')}>Aprobar</button></>}
-        </div>
-      </div>
+        {quien === 'dueno' && tarea.estado === 'revision' && <div className="flex gap-2"><button className={SECUNDARIO} disabled={Boolean(ocupado)} onClick={() => void estado('cambios')}>Pedir cambios</button><button className={PRIMARIO} disabled={Boolean(ocupado)} onClick={() => void estado('aprobada')}>Aprobar</button></div>}
+      </header>
       {error && <Aviso onClose={() => setError(null)}>{error}</Aviso>}
       {arriba}
-      {quien === 'editor' && tarea.instrucciones && <Panel titulo="Instrucciones"><p className="max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-2">{tarea.instrucciones}</p></Panel>}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside className="space-y-4 lg:sticky lg:top-4">
-          <Panel titulo="Video de referencia" pista="Toca “Ver” en una toma para saltar a ese momento.">
-            {tarea.referencia_url ? <><video ref={video} src={tarea.referencia_url} controls playsInline preload="metadata" className="mx-auto max-h-[26rem] w-full rounded-lg bg-surface-2" /><a href={tarea.referencia_url} target="_blank" rel="noreferrer" className={`${SECUNDARIO} mt-3 w-full`}><Download className="h-3.5 w-3.5" />Abrir el original</a></> : <p className="text-xs text-ink-4">Esta tarea no trae video.</p>}
-          </Panel>
-          {(tarea.necesitas.length > 0 || tarea.cuidado.length > 0) && (
-            <Panel titulo="Antes de editar">
-              <div className="space-y-3 text-xs leading-relaxed text-ink-2">
-                {tarea.necesitas.length > 0 && <div><p className="text-ink-4">Material que necesitas</p><ul className="mt-1 list-disc space-y-1 pl-4">{tarea.necesitas.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-                {tarea.cuidado.length > 0 && <div><p className="text-ink-4">No hagas esto</p><ul className="mt-1 list-disc space-y-1 pl-4">{tarea.cuidado.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-              </div>
+      <div role="group" aria-label="Variantes" className="grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+        {tarea.variantes.map((x) => {
+          const lista = tarea.entregas.some((e) => e.variante === x.id);
+          return (
+            <button key={x.id} aria-pressed={x.id === v.id} onClick={() => setCual(x.id)} className={`flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2.5 text-left ${x.id === v.id ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-line-strong'}`}>
+              <span className={`text-sm font-semibold ${x.id === v.id ? 'text-accent' : 'text-ink'}`}>{x.id}</span>
+              <span className="line-clamp-2 min-w-0 flex-1 text-xs leading-snug text-ink-2">{x.hook.replace(/\n/g, ' ')}</span>
+              {lista && <Check aria-label="Entregada" className="h-4 w-4 shrink-0 text-ok" />}
+            </button>
+          );
+        })}
+      </div>
+
+      <Mesa tarea={tarea} variante={v} quien={quien} enviar={enviar} onError={setError} />
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-5">
+          {conVoz && (
+            <Panel titulo={`Guion de ${v.id}`} pista={`Cópialo y pégalo en ElevenLabs.${/Fil Ink/.test(v.guion) ? ' “Fil Ink” es para que lo pronuncie bien; en pantalla se escribe Feel Ink.' : ''}`} accion={<CopyButton text={v.guion} label="Copiar guion" className="!border-accent !bg-accent !text-on-accent" />}>
+              <Campo key={v.id} etiqueta={`Guion de ${v.id}`} valor={v.guion} filas={6} onGuardar={(x) => enviar({ op: 'variante', id: v.id, campos: { guion: x } })} />
             </Panel>
           )}
-        </aside>
+          {v.letreros.length > 0 && (
+            <Panel titulo={`Letreros de ${v.id}`} accion={<CopyButton text={v.letreros.map((l) => l.texto).join('\n\n')} label="Copiar todos" className={COPIA} />}>
+              <ul className="divide-y divide-line">{v.letreros.map((l, i) => (
+                <li key={`${v.id}-${i}-${l.a}`} className="flex items-start gap-3 py-2.5">
+                  <span className="w-24 shrink-0 pt-1.5 text-xs tabular-nums text-ink-3">{reloj(l.a)} a {reloj(l.b)}</span>
+                  <div className="min-w-0 flex-1">{quien === 'dueno' ? <Campo etiqueta={`Letrero ${i + 1}`} valor={l.texto} onGuardar={(x) => enviar({ op: 'letrero', id: v.id, i, texto: x })} clase="!px-2 !py-1" /> : <p className="whitespace-pre-wrap break-words pt-1 text-sm font-medium text-ink">{l.texto}</p>}</div>
+                  <CopyButton text={l.texto} className={COPIA} />
+                </li>))}</ul>
+            </Panel>
+          )}
+          {(tarea.subtitulos || tarea.audio) && <dl className="space-y-1 text-sm text-ink-2">{tarea.subtitulos && <div><dt className="inline text-ink-3">Subtítulos: </dt><dd className="inline">{tarea.subtitulos}</dd></div>}{tarea.audio && <div><dt className="inline text-ink-3">Audio: </dt><dd className="inline">{tarea.audio}</dd></div>}</dl>}
+        </div>
 
         <div className="min-w-0 space-y-5">
-          <Panel titulo="La voz" pista={tarea.voz.nombre ? `Voz: ${tarea.voz.nombre}. Si cambias el guion, vuelve a generar el audio.` : 'Todavía no hay voz elegida.'} accion={voz ? <CopyButton text={voz} label="Copiar para ElevenLabs" className="!bg-surface !text-accent" /> : undefined}>
-            <div className="space-y-3">
-              {vozPanel}
-              {tarea.audio && (
-                <div className="space-y-2">
-                  <audio src={tarea.audio.url} controls preload="metadata" className="h-10 w-full" />
-                  <p className="text-xs text-ink-3">{reloj(tarea.audio.duracion)} · {tarea.audio.voz} · {fecha(tarea.audio.fecha)}</p>
-                  {tarea.audio.texto !== voz.trim() && <Aviso tono="warn">El guion cambió después de este audio. Genera uno nuevo antes de editar.</Aviso>}
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {tarea.voz.id && voz && <button className={tarea.audio ? SECUNDARIO : PRIMARIO} disabled={Boolean(ocupado)} onClick={() => void hacer('audio', () => enviar({ op: 'audio' }))}>{ocupado === 'audio' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AudioLines className="h-3.5 w-3.5" />}{ocupado === 'audio' ? 'Generando…' : tarea.audio ? 'Generar otra vez' : 'Generar audio'}</button>}
-                {tarea.audio && <a href={`${tarea.audio.url}?download=voz.mp3`} className={PRIMARIO}><Download className="h-3.5 w-3.5" />Descargar MP3</a>}
-              </div>
-            </div>
-          </Panel>
-
-          <Panel titulo="Toma por toma" pista="Todo se puede editar y se guarda solo." accion={textos ? <CopyButton text={textos} label="Copiar todos los textos" className="!bg-surface !text-accent" /> : undefined}>
-            <ol className="divide-y divide-line">{tarea.tomas.map((t, i) => <Toma key={t.id} t={t} i={i} total={tarea.tomas.length} enviar={enviar} ver={ver} quien={quien} conVoz={Boolean(tarea.voz.id)} />)}</ol>
-            {!tarea.tomas.length && <button className={SECUNDARIO} onClick={() => void hacer('agregar', () => enviar({ op: 'agregar', despues: null }))}><Plus className="h-3.5 w-3.5" />Agregar toma</button>}
-          </Panel>
-
-          {tarea.hooks.length > 0 && (
-            <Panel titulo="Otros inicios" pista="Con el mismo cuerpo, cada uno es otra versión del anuncio.">
-              <ul className="divide-y divide-line">{tarea.hooks.map((h) => <li key={h.se_dice} className="flex items-start gap-3 py-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium text-ink">“{h.se_dice}”</p><p className="mt-1 break-words text-xs text-ink-3">{h.se_ve}</p></div><CopyButton text={h.se_dice} className={COPIA} /></li>)}</ul>
-            </Panel>
-          )}
-
-          <Panel titulo="Entrega" pista={quien === 'editor' ? 'Sube el video terminado. La tarea queda como “Por revisar”.' : 'Aquí llega lo que suba tu editor.'}>
+          <Panel titulo={`Entrega de ${v.id}`}>
             <div className="space-y-4">
-              {quien === 'editor' && (
-                <div className="space-y-2">
-                  <input className={CAMPO} aria-label="Nota de la entrega" placeholder="Nota (opcional)" value={notaEntrega} onChange={(e) => setNotaEntrega(e.target.value)} />
-                  <button className={PRIMARIO} disabled={Boolean(ocupado)} onClick={() => archivo.current?.click()}>{ocupado === 'entrega' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}{ocupado === 'entrega' ? 'Subiendo…' : 'Subir video terminado'}</button>
-                  <input ref={archivo} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void entregar(f); }} />
-                </div>
-              )}
-              {tarea.entregas.length === 0 ? <p className="text-xs text-ink-4">Todavía no hay entregas.</p> : (
-                <ul className="grid gap-4 sm:grid-cols-2">{tarea.entregas.map((e, i) => <li key={e.id} className="space-y-1"><video src={e.url} controls playsInline preload="metadata" className="max-h-96 w-full rounded-lg bg-surface-2" /><p className="text-xs text-ink-3">Versión {tarea.entregas.length - i} · {fecha(e.fecha)} · <a className="text-accent" href={`${e.url}?download`}>Descargar</a></p>{e.nota && <p className="break-words text-xs text-ink-2">{e.nota}</p>}</li>)}</ul>
-              )}
-              <div className="border-t border-line pt-4">
-                <h3 className="mb-2 text-xs font-semibold text-ink">Comentarios</h3>
-                <ul className="mb-3 space-y-2">{tarea.comentarios.map((c) => <li key={c.id} className="text-sm"><span className="text-xs text-ink-4">{c.de === quien ? 'Tú' : c.de === 'dueno' ? tarea.marca : tarea.editor || 'Editor'} · {fecha(c.fecha)}</span><p className="whitespace-pre-wrap break-words text-ink-2">{c.texto}</p></li>)}</ul>
-                <div className="flex gap-2"><input className={CAMPO} aria-label="Comentario" placeholder="Escribe un comentario" value={comentario} onChange={(e) => setComentario(e.target.value)} /><button className={SECUNDARIO} disabled={!comentario.trim() || Boolean(ocupado)} onClick={() => void hacer('comentar', async () => { await enviar({ op: 'comentar', texto: comentario }); setComentario(''); })}><Send className="h-3.5 w-3.5" />Enviar</button></div>
-              </div>
+              {quien === 'editor' && <>
+                <button className={`${PRIMARIO} w-full`} disabled={Boolean(ocupado)} onClick={() => archivo.current?.click()}>{ocupado === 'entrega' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}{ocupado === 'entrega' ? 'Subiendo…' : entregas.length ? `Subir otra versión de ${v.id}` : `Subir ${v.id} terminada`}</button>
+                <input ref={archivo} type="file" accept="video/mp4,video/quicktime,video/webm" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void entregar(f); }} />
+              </>}
+              {entregas.length === 0 ? (quien === 'dueno' && <p className="text-xs text-ink-3">Todavía no entregan {v.id}.</p>) : <ul className="space-y-4">{entregas.map((e, i) => <li key={e.id} className="space-y-1"><video src={e.url} controls playsInline preload="metadata" className="max-h-96 w-full rounded-lg bg-surface-2" /><p className="text-xs text-ink-3">Versión {entregas.length - i}, {fecha(e.fecha)}. <a className="text-accent" href={`${e.url}?download`}>Descargar</a></p></li>)}</ul>}
             </div>
+          </Panel>
+          {quien === 'editor' && tarea.nota && <Panel titulo="Nota"><Nota texto={tarea.nota} /></Panel>}
+          <Panel titulo="Comentarios">
+            <ul className="mb-3 space-y-2">{tarea.comentarios.map((c) => <li key={c.id} className="text-sm"><span className="text-xs text-ink-4">{c.de === quien ? 'Tú' : c.de === 'dueno' ? tarea.marca : tarea.editor || 'Editor'}, {fecha(c.fecha)}</span><p className="whitespace-pre-wrap break-words text-ink-2">{c.texto}</p></li>)}</ul>
+            <div className="flex gap-2"><input className={CAMPO} aria-label="Comentario" placeholder="Escribe un comentario" value={comentario} onChange={(e) => setComentario(e.target.value)} /><button className={SECUNDARIO} disabled={!comentario.trim() || Boolean(ocupado)} onClick={() => void hacer('comentar', async () => { await enviar({ op: 'comentar', texto: comentario }); setComentario(''); })}><Send className="h-3.5 w-3.5" />Enviar</button></div>
           </Panel>
         </div>
       </div>
