@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Aviso, Vacio } from '@/components/cerebro-ui';
 import { getSupabase } from '@/lib/supabase';
-import { leerLista } from '@/lib/tareas/servidor';
+import { leerLista, limpiarToken } from '@/lib/tareas/servidor';
 import { entregadas, ESTADOS, type Estado } from '@/lib/tareas/tipos';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,7 @@ const ORDEN: Estado[] = ['cambios', 'haciendo', 'por_hacer', 'revision', 'aproba
 const dia = (x: string) => new Date(`${x}T12:00:00-06:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' });
 
 export default async function Page({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
+  const crudo = (await params).token, token = limpiarToken(crudo) ?? crudo;
   const l = await leerLista(getSupabase(), token);
   const tareas = [...(l?.tareas ?? [])].sort((a, b) => ORDEN.indexOf(a.estado) - ORDEN.indexOf(b.estado) || a.titulo.localeCompare(b.titulo, 'es', { numeric: true }));
   const total = tareas.reduce((s, t) => s + t.variantes.length, 0), hechas = tareas.reduce((s, t) => s + entregadas(t), 0);
